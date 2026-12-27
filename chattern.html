@@ -1,1 +1,2884 @@
 
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeskFilipp — интерактивная доска для учёбы</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    #viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      cursor: grab;
+
+      background-image:
+        linear-gradient(to right, #ff7a00 1px, transparent 1px),
+        linear-gradient(to bottom, #ff7a00 1px, transparent 1px),
+        linear-gradient(to right, var(--gridDisplay,var(--gridColor)) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--gridDisplay,var(--gridColor)) 1px, transparent 1px);
+    }
+
+    #viewport.grabbing {
+      cursor: grabbing;
+    }
+
+    #viewport[data-tool="pen"],
+    #viewport[data-tool="line"] {
+      cursor: crosshair;
+    }
+
+    #viewport[data-tool="eraser"] {
+      cursor: cell;
+    }
+
+    #page-labels {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .page-coord {
+      position: absolute;
+      transform: translate(8px, 6px);
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ff7a00;
+      background: rgba(255,255,255,.85);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 0.1px solid rgba(255,122,0,.25);
+      white-space: nowrap;
+    }
+
+    #world {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+
+    #images {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+    }
+
+    #images img {
+      position: absolute;
+      display: block;
+      max-width: none;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    #ink {
+      display: block;
+      width: 1px;
+      height: 1px;
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    :root { --rail: 210px; --black: #111214; --accent: #ff872c; }
+    body { --frame: 7px; font: 14px system-ui, sans-serif; background: #303136; padding: var(--frame) var(--rail) var(--frame) var(--frame); }
+    #viewport { width: 100%; height: 100%; overflow: hidden; background-color: white; border-radius: 10px 52px 52px 10px; }
+    button, input { font: inherit; }
+    button { border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 9px; }
+    button:focus-visible, input:focus { outline: 2px solid var(--accent); }
+    .hud, .menu {
+      position: fixed; left: calc((100% - var(--rail) + var(--frame)) / 2); transform: translateX(-50%);
+      display: flex; align-items: center; padding: 5px; gap: 4px; background: var(--black);
+      color: white; border-radius: 15px; box-shadow: 0 5px 16px #11203426;
+    }
+    .hud { bottom: 16px; font-size: 13px; white-space: nowrap; }
+    .menu button, .hud button, #toggle { min-width: 40px; height: 40px; font-size: 21px; }
+    .menu button { display: grid; place-items: center; width: 46px; height: 44px; }
+    svg.icon { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+    button:hover { background: #343539; }
+    .menu .active, form button { background: var(--accent); color: #141414; }
+    #resetBtn { font-size: 13px; padding: 0 10px; }
+    #zoomLabel { min-width: 43px; text-align: center; }
+    #currentPageHud { padding: 0 10px; border-right: 1px solid #474747; color: #ffab66; }
+    aside { position: fixed; inset: 0 0 0 auto; width: var(--rail); padding: 22px 16px; color: white; background: var(--black); overflow: auto; }
+    h2 { font-size: 16px; margin: 0 0 20px; }
+    #count { color: var(--accent); margin-left: 6px; }
+    #status, #saved, form p { font-size: 13px; color: #b6bbc3; }
+    #saved { border-top: 1px solid #343539; padding-top: 14px; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; gap: 10px; align-items: center; padding: 9px 0; overflow-wrap: anywhere; }
+    li:before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #60d9a1; }
+    #toggle { display: none; }
+    dialog { border: none; border-radius: 20px; width: min(390px,92vw); padding: 28px; color: white; background: var(--black); }
+    dialog::backdrop { background: #20273452; backdrop-filter: blur(2px); }
+    h1 { font-size: 24px; margin: 0 0 22px; }
+    input, form button { display: block; width: 100%; padding: 13px; border-radius: 9px; margin-top: 10px; border: 0; }
+    input { user-select: text; font-size: 16px; }
+    form button { font-weight: 700; }
+    form button:hover { background: #ffa55c; }
+    #notice { position: fixed; top: 16px; left: calc((100% - var(--rail) + var(--frame))/2); transform: translateX(-50%); border-left: 4px solid var(--accent); border-radius: 9px; max-width: calc(100% - var(--rail) - 116px); width: max-content; text-align: center; pointer-events: none; }
+    #notice:not(:empty) { padding: 13px 18px; }
+    @media(max-width: 760px) {
+      body { --rail: var(--frame); --frame: 5px; }
+      #viewport { border-radius: 12px; }
+      aside { width: 216px; padding-top: 70px; display: none; }
+      aside.open { display: block; }
+      #toggle { display: grid; place-items: center; position: fixed; right: 9px; top: 22px; background: var(--black); color: white; }
+      .menu button { width: 40px; }
+      #currentPageHud { padding: 0 5px; }
+    }
+    /* Светлая панель инструментов */
+    .menu, .hud, dialog, #notice, #toggle {
+      background: white; color: #414b55; box-shadow: 0 4px 20px #182e4226;
+    }
+    .menu {
+      left: 12px; top: 68px; transform:none; z-index:11;
+      flex-direction:column; border-radius:22px; padding:4px; gap:2px;
+      max-height:calc(100dvh - 146px);
+    }
+    #toolItems { display:flex; flex-direction:inherit; gap:2px; overflow:auto; scrollbar-width:none; overscroll-behavior:contain; }
+    #toolItems button { min-width:34px; width:34px; height:34px; flex:0 0 34px; border-radius:50%; }
+    .menu svg.icon { width:19px; height:19px; stroke-width:2.2; }
+    #toolGrip { min-width:0; width:34px; height:24px; flex:none; cursor:grab; touch-action:none; }
+    #toolGrip:active { cursor:grabbing; }
+    #toolGrip::before { content:""; width:18px; height:12px; background:radial-gradient(circle,#778791 1.5px,transparent 1.7px) 0 0/6px 6px; }
+    .menu.horizontal { flex-direction:row; max-height:none; max-width:calc(100vw - var(--rail) - var(--frame) - 16px); }
+    .horizontal #toolGrip { width:24px; height:34px; }
+    .horizontal #toolGrip::before { transform:rotate(90deg); }
+    .menu.horizontal hr { width:1px; flex:none; height:24px; border:0; background:#dae1e6; margin:auto 3px; }
+    body.docked .hud { bottom:calc(var(--frame) + 60px); }
+    body.docked #selectionBar { bottom:calc(var(--frame) + 120px); }
+    .menu button:hover, .hud button:hover { background: #e6f5f8; }
+    .menu button.active, form button { background: #16889f; color: white; }
+    form button:hover { background: #106e83; }
+    .menu hr { width: 28px; border: 0; border-top: 1px solid #dae1e6; margin: 4px auto; }
+    #viewport:is([data-tool=rect],[data-tool=circle],[data-tool=box],[data-tool=trapezoid]) { cursor: crosshair; }
+    #currentPageHud { color: #106e83; border-color: #d3dae0; }
+    input { border: 1px solid #cbd6dc; }
+    form p, #status, #saved { color: #52616c; }
+    aside { background: #303136; color: white; padding: 18px 10px; }
+    h2 { display: flex; align-items: center; justify-content: space-between; font-size: 19px; margin: 0 4px 18px; }
+    #count:not(:empty) { background: #c9f4e3; color: #086142; padding: 3px 10px; font-size: 15px; border-radius: 18px; }
+    li, #status:not(:empty) { font-size: 16px; font-weight: 600; background: #151515; color: white; border: 1px solid #303030; border-radius: 12px; padding: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+    li:before { background: #58dda3; box-shadow: 0 0 0 4px #19332b; }
+    #saved { color: #c6c6c6; border-color: #333; }
+    #shapeList {
+      position: fixed; inset: auto; margin: 0; padding: 6px; border: 1px solid #dae1e6;
+      border-radius: 14px; background: white; color: #414b55; box-shadow: 0 6px 24px #182e4226;
+      max-height: calc(100dvh - 16px); overflow: auto;
+    }
+
+    #shapeList:popover-open { display: flex; gap: 3px; max-width: calc(100vw - 80px); }
+    #shapeList button { flex: 0 0 44px; height: 44px; display: grid; place-items: center; }
+    #viewport:is([data-tool=triangle],[data-tool=diamond]) { cursor: crosshair; }
+    #shapeList button:hover { background: #e6f5f8; }
+    #shapeList .active, #shapeToggle[aria-expanded=true] { background: #16889f; color: white; }
+    @media(max-width:760px) {
+      #toggle { color: #106e83; border: 1px solid #16889f; }
+    }
+    body, aside { background: var(--frameColor,#303136); }
+    #settingsBtn, #selectionBar {
+      position: fixed; background: white; color: #35414d; border-radius: 14px;
+      box-shadow: 0 3px 16px #13233430; padding: 8px;
+    }
+    #settingsBtn { top: 16px; left: 16px; display: grid; place-items: center; width: 42px; height: 42px; }
+    #selectionBar { bottom: 82px; left: calc((100% - var(--rail) + var(--frame))/2); transform: translateX(-50%); }
+    #selectionBar:not([hidden]), .actions { display: flex; align-items: center; gap: 8px; }
+    #selectionBar button { min-height: 36px; padding: 6px; }
+    #selectionBar button:hover, #settingsBtn:hover { background:#e6f5f8; }
+    #deleteSelected, #trash { color:#cb2334; background:#ffebed; }
+    #trash:hover, #confirmClear { color:white; background:#bf2334; }
+    .actions button { padding: 12px; font-weight: 600; flex:1; }
+    .actions .cancel { background:#edf1f4; color:#273542; }
+    dialog p { color:#52616c; line-height:1.5; }
+    #preferences label { display:block; margin-top:14px; }
+    #preferences input[type=color] { padding: 3px; height: 40px; }
+    #preferences input[type=range] { padding:0; accent-color:#16889f; }
+    #settingsError { color:#bd2335; }
+    @media(max-width:760px){ aside.open {padding-top:72px;} }
+    #viewport[data-tool=select] { cursor: default; }
+    #viewport[data-tool=polygon] { cursor: crosshair; }
+
+    #people { scrollbar-width: thin; }
+    #users { margin: 8px 0; max-height: 34vh; overflow-y: auto; }
+    #users li, #status:not(:empty) { font-size:14px; padding:9px; }
+    #people button { padding:9px 6px; background:#16181c; color:white; font-size:13px; font-weight:600; }
+    #people button:hover, #people button[aria-expanded=true] { background:#10788d; }
+    #people #more, #cameraBtn { width:100%; }
+    #people #more { margin-bottom:8px; }
+    .roomButtons { display:flex; gap:5px; }
+    .roomButtons button { flex:1; }
+    #videoPanel,#chat { margin-top:10px; padding:8px; background:#202226; color:white; border-radius:12px; }
+    #people small { display:block; line-height:1.4; margin:4px 0 8px; color:#d5dde3; }
+    #videos figure { margin:8px 0 0; overflow-wrap:anywhere; }
+    #videos video { width:100%; display:block; border-radius:8px; background:black; }
+    #videos figcaption { padding:4px; font-size:12px; }
+    #messages { max-height:28vh; overflow:auto; overflow-wrap:anywhere; user-select:text; }
+    #messages div { padding:6px; user-select:text; }
+    #messages strong { display:block; color:#86ddea; font-size:12px; }
+    #messages:empty::after { content:"Пока нет сообщений"; font-size:12px; color:#c9cdd2; }
+    #sendMessage { display:flex; gap:4px; margin-top:8px; }
+    #sendMessage input { min-width:0; margin:0; padding:8px; font-size:14px; }
+    #sendMessage button { width:36px; margin:0; }
+    #viewport[data-tool=select] { cursor:var(--selectionCursor,default); }
+    #shapeList:popover-open { overflow-x:auto; }
+    .toolStrip {
+      position:fixed; top:16px; left:68px; z-index:12; display:flex; align-items:center;
+      gap:10px; height:42px; width:max-content; max-width:calc(100vw - var(--rail) - 84px);
+      background:white; color:#34414b; padding:5px 14px; border-radius:21px;
+      box-shadow:0 3px 14px #13233430; font:600 13px system-ui; white-space:nowrap;
+      overflow-x:auto; scrollbar-width:thin; overscroll-behavior:contain;
+    }
+    .toolStrip > * { flex:none; }
+    .toolStrip label, #polygonStyle { display:flex; align-items:center; gap:7px; }
+    #polygonStyle { border-left:1px solid #dfe4e8; padding-left:10px; }
+    .toolStrip input,.toolStrip select { width:auto; margin:0; padding:0; cursor:pointer; font:inherit; border:0; color:inherit; }
+    .toolStrip select { height:30px; background:white; }
+    .toolStrip input[type=number] { width:52px; border:1px solid #ccd6dc; padding:4px; }
+    .toolStrip input[type=color] { width:26px; height:26px; border-radius:50%; overflow:hidden; background:none; }
+    .toolStrip input::-webkit-color-swatch-wrapper { padding:0; }
+    .toolStrip input::-webkit-color-swatch { border:1px solid #0002; border-radius:50%; }
+    .toolStrip input::-moz-color-swatch { border:1px solid #0002; border-radius:50%; }
+    .toolStrip input[type=range] { width:74px; height:4px; accent-color:#16889f; }
+    .toolStrip output { color:#14697c; font-size:12px; font-variant-numeric:tabular-nums; min-width:32px; }
+    #widthValue { min-width:44px; }
+    .opacityIcon { width:14px; height:14px; border-radius:50%; background:linear-gradient(90deg,#52616c 50%,white 50%); border:1px solid #52616c; }
+    #notice { top:70px; }
+    #written {
+      position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:auto;
+      resize:none; margin:0; padding:4px 6px; border:0; outline:1.5px solid #16889f;
+      border-radius:3px; background:#ffffffec; white-space:pre; user-select:text;
+      touch-action:auto; cursor:text; overflow:auto; scrollbar-width:none;
+    }
+    @media(max-width:760px) {
+      .toolStrip { max-width:calc(100vw - 130px); gap:8px; padding-inline:10px; }
+      .toolStrip input[type=range] { width:54px; }
+      #people.open { z-index:13; }
+      #toggle { z-index:14; }
+    }
+
+    select,textarea { font:inherit; width:100%; padding:9px; margin:6px 0 12px; background:white; color:#273542; border:1px solid #ccd6dc; border-radius:8px; user-select:text; }
+    textarea { font-size:18px; resize:vertical; }
+    [hidden] { display:none !important; }
+    #viewport[data-tool=text] { cursor:text; }
+    #viewport[data-tool=table] { cursor:crosshair; }
+    #viewport[data-tool=ellipse],#viewport[data-tool=star],#viewport[data-tool=hexagon],#viewport[data-tool=pentagon],#viewport[data-tool=rightTriangle],#viewport[data-tool=parallelogram] { cursor:crosshair; }
+    #secretCorner { position:fixed; right:0; bottom:0; width:36px; height:36px; z-index:20; background:transparent; touch-action:manipulation; }
+    #chess { width:min(94vw, 560px, calc(100dvh - 136px)); min-width:min(280px,94vw); padding:14px; background:#182326; color:white; }
+    #chess header, #chess footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    #chess header { margin-bottom:12px; font-size:19px; }
+    #chess footer { margin-top:12px; font-size:14px; }
+    #chess button { padding:8px; color:white; background:#324549; }
+    #chess button:hover { background:#47646a; }
+    #chessBoard { display:grid; grid-template-columns:repeat(8,1fr); container-type:inline-size; overflow:hidden; border-radius:8px; }
+    #chessBoard button { position:relative; padding:0; border-radius:0; aspect-ratio:1; font:10cqw/1 "Segoe UI Symbol",serif; color:#152224; background:#e6eadb; }
+    #chessBoard .dark { background:#78a29a; }
+    #chessBoard .white { color:#fff; text-shadow:0 1px 2px #172427,0 0 2px #172427; }
+    #chessBoard .last { background:#c5d98b; }
+    #chessBoard .chosen { background:#ffbe61; }
+    #chessBoard .check { background:#f37871; }
+    #chessBoard .target:after { content:""; position:absolute; inset:34%; border-radius:50%; background:#163a3c66; }
+    #chessBoard .target:not(:empty):after { inset:2%; border:4px solid #163a3c88; background:none; }
+    #chessBoard button:is(:hover,:focus-visible) { box-shadow:inset 0 0 0 3px #ec8c2f; }
+    #promotion { text-align:center; margin-top:10px; }
+    #promotion button { font:24px "Segoe UI Symbol"; margin:2px; }
+    #viewport[data-tool=section],#viewport[data-tool=cube] { cursor:crosshair; }
+    #toolDock button { padding:5px 9px; background:#e2f4f7; color:#116b7c; }
+    #toolDock button:hover { background:#bbe7ef; }
+    #toolDock button:disabled { opacity:.45; }
+    .paintPopup { position:fixed; inset:auto; margin:0; width:min(268px,94vw); max-height:calc(100dvh - 80px); overflow:auto; padding:18px 22px; background:white; color:#303a41; border:1px solid #0001; border-radius:20px; box-shadow:0 6px 22px #17263630; }
+    .paintPopup label { display:flex; align-items:center; gap:9px; font-size:14px; cursor:pointer; }
+    .paintPopup output { margin-left:auto; color:#59616a; font-weight:600; }
+    .paintPopup input { accent-color:#626c75; margin:0; padding:0; cursor:pointer; }
+    .paintPopup input[type=range] { height:32px; }
+    #patterns { border:0; padding:0; margin:8px 0 0; }
+    #patterns legend { font-weight:600; margin-bottom:4px; }
+    #patterns label { min-height:32px; }
+    #patterns input { width:16px; height:16px; }
+    #widthPresets { display:flex; justify-content:space-between; margin:0 0 16px; }
+    #widthPresets button { border-radius:16px; border:1px solid #afb7bd; width:44px; height:27px; }
+    #widthPresets button:hover,#widthPresets button[aria-pressed=true] { background:#e4f2f4; color:#13687c; }
+    #toolDock #strokePreview { background:transparent; padding:0; }
+    #toolDock #strokePreview:hover { background:#edf2f5; }
+    #swatches:popover-open { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; padding:16px; width:min(245px,94vw); }
+    #swatches button { width:100%; aspect-ratio:1; border-radius:50%; border:1px solid #0002; }
+    #swatches button:hover,#swatches button[aria-pressed=true] { outline:2px solid #728795; outline-offset:2px; }
+    #chess { width:min(94vw,560px,calc(100dvh - 190px)); }
+    #pieceTray { display:grid; grid-template-columns:repeat(13,1fr); background:#9db7af; border-radius:8px; margin-bottom:10px; padding:4px; }
+    #pieceTray button { padding:0; min-height:34px; font:clamp(16px,4.7vw,28px) "Segoe UI Symbol",serif; color:#152224; background:none; cursor:grab; }
+    #pieceTray button.white { color:white; text-shadow:0 1px 2px #172427; }
+    #pieceTray button[aria-pressed=true],#pieceTray button:hover,#chessBoard .drop { background:#ffbe61; }
+    #chessBoard,#pieceTray { touch-action:none; }
+    #dragPiece { position:fixed; transform:translate(-50%,-55%); font:46px "Segoe UI Symbol"; text-shadow:0 2px 6px #0008; pointer-events:none; z-index:2; }
+    #chess #freeMode { font-size:13px; margin-left:auto; }
+    #chess #freeMode[aria-pressed=true] { background:#167968; }
+
+    html.night { color-scheme:dark; }
+    .night #viewport { background-color:#141923; --gridDisplay:color-mix(in srgb,var(--gridColor) 19%,#141923); }
+    .night .page-coord { background:#151b26eb; color:#ffac6e; }
+    .night :is(.menu,.hud,.toolStrip,.paintPopup,#settingsBtn,#selectionBar,#shapeList,#notice,#toggle,dialog:not(#chess)) {
+      background:#242b38; color:#edf2fc; border-color:#465061;
+    }
+    .night :is(.menu,.hud,#selectionBar,#shapeList) button:hover,.night #settingsBtn:hover { background:#38465d; }
+    .night .menu button.active,.night #shapeList .active { background:#187e95; }
+    .night :is(#currentPageHud,.toolStrip output,.paintPopup output,form p,dialog p) { color:#bfcee2; }
+    .night :is(.toolStrip select,#preferences select,#preferences input,#username,#toolDock button,.actions .cancel) {
+      color:#e7edf7; background:#344055; border-color:#485776;
+    }
+    .night #written { background:#1b2230ee; }
+    .night #settingsError { color:#ff9eaa; }
+    .night #ink [stroke="#192a3b"],.night #world [stroke="#192a3b"],.night #strokeSample[stroke="#192a3b"] { stroke:#e3eaf7; }
+    .night #ink [fill="#192a3b"] { fill:#e3eaf7; }
+    .night #written.graphite { color:#e3eaf7!important; }
+    .night #world [stroke="#496eaa"] { stroke:#88b2f6; }
+    .night #world [stroke="#a54557"] { stroke:#ed8494; }
+    .night #world [stroke="#55825e"] { stroke:#88be90; }
+    .night #world [stroke="#31878a"] { stroke:#65c6ca; }
+    .night #world [stroke="#8967a1"] { stroke:#c99fe6; }
+    .night #swatches button[aria-pressed=true] { outline-color:white; }
+  </style>
+</head>
+
+<body>
+
+  <div id="viewport" data-tool="pan">
+    <div id="page-labels"></div>
+
+    <div id="world">
+      <div id="images"></div>
+
+      <svg
+        id="ink"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true">
+      </svg>
+      <textarea hidden id="written" aria-label="Текст на доске" maxlength="2000" rows="1" wrap="off" placeholder="Текст"></textarea>
+    </div>
+  </div>
+
+  <div class="hud">
+    <span id="currentPageHud">(1:1)</span>
+    <button id="zoomOut" aria-label="Уменьшить">−</button>
+    <span id="zoomLabel">100%</span>
+    <button id="zoomIn" aria-label="Увеличить">+</button>
+    <button id="resetBtn">В начало</button>
+  </div>
+
+  <div class="menu" role="group" aria-label="Инструменты">
+    <button id="toolGrip" title="Перетащите меню. Двойной щелчок — вернуть на место" aria-label="Перемещение панели инструментов"></button>
+    <div id="toolItems">
+    <button data-tool="select" title="Выбор объектов — клик или рамка" aria-label="Выбор объектов"><svg class="icon" viewBox="0 0 24 24"><path d="M4 3l16 10-7 1 4 7-3 1-4-7-5 5z"/></svg></button>
+    <button data-tool="pan" title="Перемещение" aria-label="Перемещение"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg></button>
+    <button data-tool="pen" title="Ручка" aria-label="Ручка"><svg class="icon" viewBox="0 0 24 24"><path d="M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4M4 16l4 4"/></svg></button>
+    <button data-tool="line" title="Линия (Shift — по углам)" aria-label="Линия"><svg class="icon" viewBox="0 0 24 24"><path d="M3 21L21 3"/></svg></button>
+    <button data-tool="eraser" title="Ластик" aria-label="Ластик"><svg class="icon" viewBox="0 0 24 24"><path d="M9 20l-6-6L15 2l7 7-11 11H9zM8 9l7 7M10 20h11"/></svg></button>
+    <button data-tool="polygon" title="Многоугольник" aria-label="Многоугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M4 6l12-3 5 11-10 7-8-6z"/><g fill="currentColor"><circle cx="4" cy="6" r="1.5"/><circle cx="16" cy="3" r="1.5"/><circle cx="21" cy="14" r="1.5"/><circle cx="11" cy="21" r="1.5"/><circle cx="3" cy="15" r="1.5"/></g></svg></button>
+    <button data-tool="text" title="Текст" aria-label="Текст"><svg class="icon" viewBox="0 0 24 24"><path d="M4 8V4H20V8M12 4V20M8 20H16"/></svg></button>
+    <button data-tool="table" title="Таблица" aria-label="Таблица"><svg class="icon" viewBox="0 0 24 24"><path d="M2 4H22V20H2ZM2 9H22M2 15H22M9 4V20"/></svg></button>
+    <hr>
+    <button id="shapeToggle" title="Фигуры" aria-label="Фигуры" aria-expanded="false" popovertarget="shapeList">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M3 3h12v12H3z"/><circle cx="15" cy="15" r="6"/></svg>
+    </button>
+    <button id="trash" title="Очистить всю доску" aria-label="Очистить всю доску">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+    </button>
+    </div>
+  </div>
+  <button id="settingsBtn" title="Настройки" aria-label="Настройки">
+    <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.4 2 .9 2.2-1.2 2.1 2.1-1.2 2.2.9 2L23 11v2l-2.4.6-.9 2 1.2 2.2-2.1 2.1-2.2-1.2-2 .9L14 22h-4l-.6-2.4-2-.9-2.2 1.2-2.1-2.1 1.2-2.2-.9-2L1 13v-2l2.4-.6.9-2-1.2-2.2 2.1-2.1 2.2 1.2 2-.9Z"/></svg>
+  </button>
+  <div id="selectionBar" hidden>
+    <button id="deleteSelected" title="Удалить выделение (Delete)">Удалить</button>
+  </div>
+  <dialog id="settings" aria-labelledby="prefsTitle">
+    <form id="preferences">
+      <h1 id="prefsTitle">Настройки</h1>
+      <label>Тема доски<select id="boardTheme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+      <label>Имя пользователя<input id="newName" required maxlength="24"></label>
+      <label>Цвет рамки и боковой панели<input type="color" id="frameColor"></label>
+      <label>Цвет линий клеток<input type="color" id="gridColor"></label>
+      <label>Толщина рамки · <output id="frameSize"></output>
+        <input type="range" min="1" max="24" id="frameWidth">
+      </label>
+      <p role="alert" id="settingsError"></p>
+      <div class="actions"><button type="button" class="cancel">Отмена</button><button>Сохранить</button></div>
+    </form>
+  </dialog>
+  <dialog id="clearDialog" aria-labelledby="clearTitle">
+    <h1 id="clearTitle">Очистить всю доску?</h1>
+    <p id="clearInfo"></p>
+    <div class="actions"><button class="cancel" autofocus>Отмена</button><button id="confirmClear">Очистить</button></div>
+  </dialog>
+  <div id="toolDock">
+    <div id="selectedTools" class="toolStrip" hidden><button id="selectedCut">Сечение</button></div>
+    <div id="sectionPanel" class="toolStrip" hidden>
+      <strong>Сечение</strong>
+      <input type="color" id="sectionColor" value="#ea415a" aria-label="Цвет сечения" title="Цвет сечения">
+      <span>Точки на рёбрах</span><output id="cutCount">0 / 3</output>
+      <button id="undoPoint" title="Отменить последнюю точку">↶</button>
+      <button id="clearCut" hidden>Удалить сечение</button>
+      <button id="finishCut">Готово</button>
+    </div>
+    <div id="tablePanel" class="toolStrip" hidden>
+      <strong>Таблица</strong>
+      <label>Строки <input id="tableRows" type="number" value="3" min="1" max="30" required></label>
+      <label>Столбцы <input id="tableCols" type="number" value="3" min="1" max="20" required></label>
+    </div>
+    <div id="textPanel" class="toolStrip" hidden>
+      <strong>Текст</strong>
+      <select id="fontPicker" aria-label="Шрифт"><option>Обычный</option><option>Прописной</option><option>Моно</option></select>
+      <input id="textColor" aria-label="Цвет текста" title="Цвет текста" type="color" value="#192a3b">
+    </div>
+    <div id="eraserPanel" class="toolStrip" hidden>
+      <strong>Ластик</strong>
+      <input type="range" min="2" max="48" value="12" id="eraserSize" aria-label="Радиус ластика">
+      <output for="eraserSize" id="eraserValue">12 px</output>
+    </div>
+    <div id="brushPanel" class="toolStrip" hidden>
+      <strong id="brushName"></strong>
+      <button id="startCut" hidden>Сечение</button>
+      <select id="lineMode" aria-label="Вид линии" hidden>
+        <option value="line">Линия</option>
+        <option value="vector">Вектор</option>
+        <option value="axes">Векторный график</option>
+      </select>
+      <input type="color" id="brushColor" title="Цвет контура" aria-label="Цвет контура">
+      <button id="strokePreview" title="Толщина и тип линии" aria-label="Толщина и тип линии" popovertarget="strokeOptions">
+        <svg viewBox="0 0 64 24" width="64" height="24"><path id="strokeSample" d="M3 12H61" stroke-linecap="round"/></svg>
+      </button>
+      <div id="polygonStyle" hidden>
+        <strong>Заливка</strong>
+        <input type="color" id="fillColor" title="Цвет заливки" aria-label="Цвет заливки">
+      </div>
+    </div>
+  </div>
+  <div id="strokeOptions" class="paintPopup" popover>
+    <label for="brushWidth">Толщина линии <output id="widthValue" for="brushWidth"></output></label>
+    <input id="brushWidth" type="range" min="0.5" max="24" step="0.1">
+    <div id="widthPresets"><button>2</button><button>4</button><button>6</button></div>
+    <label for="transparency">Прозрачность <output id="transparencyValue" for="transparency"></output></label>
+    <input id="transparency" type="range" min="0" max="100">
+    <div id="fillOptions">
+      <label for="fillTransparency">Прозрачность заливки <output id="fillValue" for="fillTransparency"></output></label>
+      <input id="fillTransparency" type="range" min="0" max="100">
+    </div>
+    <fieldset id="patterns">
+      <legend>Тип линии</legend>
+      <label><input type="radio" name="pattern" value="solid" checked>Сплошная</label>
+      <label><input type="radio" name="pattern" value="dash">Штриховая</label>
+      <label><input type="radio" name="pattern" value="dots">Пунктирная</label>
+      <label><input type="radio" name="pattern" value="mixed">Штрих-пунктирная</label>
+    </fieldset>
+  </div>
+  <div id="swatches" class="paintPopup" popover aria-label="Выбор цвета"></div>
+
+  <div id="shapeList" popover role="group" aria-label="Выбор фигуры">
+    <button data-tool="rect" title="Прямоугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M3 5h18v14H3z"/></svg></button>
+    <button data-tool="circle" title="Круг"><svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"/></svg></button>
+    <button data-tool="trapezoid" title="Трапеция"><svg class="icon" viewBox="0 0 24 24"><path d="M7 5h10l5 14H2z"/></svg></button>
+    <button data-tool="cube" title="Куб"><svg class="icon" viewBox="0 0 24 24"><path d="M3 8h13v13H3zM3 8l5-5h13v13l-5 5M16 8l5-5"/></svg></button>
+    <button data-tool="box" title="Параллелепипед"><svg class="icon" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10"/></svg></button>
+    <button data-tool="triangle" title="Треугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3L22 20H2Z"/></svg></button>
+    <button data-tool="diamond" title="Ромб"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2L21 12L12 22L3 12Z"/></svg></button>
+    <button data-tool="ellipse" title="Овал"><svg class="icon" viewBox="0 0 24 24"><path d="M2 12a10 7 0 1 0 20 0a10 7 0 1 0-20 0"/></svg></button>
+    <button data-tool="pentagon" title="Пятиугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2L22 10 18 21H6L2 10Z"/></svg></button>
+    <button data-tool="hexagon" title="Шестиугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M7 3H17L22 12 17 21H7L2 12Z"/></svg></button>
+    <button data-tool="star" title="Звезда"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2L15 9 22 9 16 14 18 22 12 17 6 22 8 14 2 9 9 9Z"/></svg></button>
+    <button data-tool="parallelogram" title="Параллелограмм"><svg class="icon" viewBox="0 0 24 24"><path d="M7 5H22L17 19H2Z"/></svg></button>
+    <button data-tool="rightTriangle" title="Прямоугольный треугольник"><svg class="icon" viewBox="0 0 24 24"><path d="M3 3V21H21Z"/></svg></button>
+  </div>
+  <aside id="people">
+    <h2>Люди онлайн <span id="count"></span></h2>
+    <div id="status"></div>
+    <ul id="users"></ul>
+    <button id="more" hidden>Смотреть ещё</button>
+    <div class="roomButtons">
+      <button id="videoBtn" aria-controls="videoPanel" aria-expanded="false">▷ Видео</button>
+      <button id="chatBtn" aria-controls="chat" aria-expanded="false">Чат</button>
+    </div>
+    <section id="videoPanel" hidden>
+      <small>Видео без звука видят все участники комнаты с включённой камерой.</small>
+      <button id="cameraBtn">Включить камеру</button>
+      <div id="videos"></div>
+    </section>
+    <section id="chat" hidden>
+      <small>Общий чат · виден всем участникам</small>
+      <div id="messages" role="log"></div>
+      <form id="sendMessage">
+        <input id="message" maxlength="400" placeholder="Сообщение" aria-label="Сообщение" required autocomplete="off">
+        <button aria-label="Отправить">➤</button>
+      </form>
+    </section>
+    <p id="saved">Хранение на устройстве</p>
+  </aside>
+  <button id="toggle" aria-controls="people" aria-expanded="false" aria-label="Пользователи онлайн"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M17 5a4 4 0 0 1 0 7M19 15q3 1 3 6"/></svg></button>
+  <dialog id="welcome" aria-labelledby="heading">
+    <form id="login">
+      <h1 id="heading">DeskFilipp</h1>
+      <label for="username">Имя пользователя</label>
+      <input id="username" required maxlength="24" autofocus placeholder="Ваше имя" autocomplete="nickname">
+      <p>Имя увидят участники онлайн. Рисунки сохраняются в этом браузере под вашим именем.</p>
+      <button>Открыть доску →</button>
+    </form>
+  </dialog>
+  <div id="notice" role="alert"></div>
+  <script>
+    // ЭЛЕМЕНТЫ
+
+    const viewport = document.getElementById("viewport");
+    const world = document.getElementById("world");
+    const ink = document.getElementById("ink");
+    const imagesLayer = document.getElementById("images");
+    const pageLabels = document.getElementById("page-labels");
+    const zoomLabel = document.getElementById("zoomLabel");
+    const currentPageHud = document.getElementById("currentPageHud");
+
+    // НАСТРОЙКИ ТЕТРАДИ
+
+    const BASE_CELL = 20;
+    const PAGE_COLS = 36;
+    const PAGE_ROWS = 52;
+
+    const PAGE_W = BASE_CELL * PAGE_COLS;
+    const PAGE_H = BASE_CELL * PAGE_ROWS;
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    const defaultBrush = {width: 2.8, color: "#192a3b", opacity: 1};
+    const brushes = {pen: {...defaultBrush}, line: {...defaultBrush}, polygon: {...defaultBrush, fill:"#32b3c9", fillOpacity:0.35}};
+    const shapeBrush = {...defaultBrush,fill:"#32b3c9",fillOpacity:0};
+
+    const camera = {
+      x: 20,
+      y: 20,
+      scale: 1
+    };
+
+    let tool = "pan";
+    let gesture = null;
+
+    const strokes = [];
+    const pastedImages = [];
+
+    // КООРДИНАТЫ
+
+    function screenToWorld(x, y) {
+      return {
+        x: (x - camera.x) / camera.scale,
+        y: (y - camera.y) / camera.scale
+      };
+    }
+
+    function getWorldPoint(e) {
+      const rect = viewport.getBoundingClientRect();
+
+      return screenToWorld(
+        e.clientX - rect.left,
+        e.clientY - rect.top
+      );
+    }
+
+    // ВЫБОР ИНСТРУМЕНТА
+
+    const shapeToggle = document.getElementById("shapeToggle");
+    const shapeList = document.getElementById("shapeList");
+    const toolButtons = document.querySelectorAll("button[data-tool]");
+    for (const button of shapeList.querySelectorAll("button")) button.setAttribute("aria-label", button.title);
+
+    const brushPanel = document.getElementById("brushPanel");
+    const widthInput = document.getElementById("brushWidth");
+    const colorInput = document.getElementById("brushColor");
+    const transparencyInput = document.getElementById("transparency");
+    const fillColor = document.getElementById("fillColor");
+    const fillTransparency = document.getElementById("fillTransparency");
+    let currentBrush;
+    const eraserSize = document.getElementById("eraserSize");
+    eraserSize.oninput = () => document.getElementById("eraserValue").value = eraserSize.value+" px";
+    for (const strip of document.querySelectorAll(".toolStrip")) {
+      strip.addEventListener("wheel", e => {
+        if (strip.scrollWidth > strip.clientWidth && !e.deltaX && !e.ctrlKey) {
+          e.preventDefault();
+          strip.scrollLeft += e.deltaY;
+        }
+      }, {passive:false});
+    }
+
+    const strokeOptions=document.getElementById("strokeOptions");
+    const swatches=document.getElementById("swatches");
+    const patterns=document.getElementById("patterns");
+    const palette=[
+      ["Графит","#192a3b"],["Серый","#78838c"],["Синий","#496eaa"],["Бирюзовый","#31878a"],["Зелёный","#55825e"],
+      ["Охра","#b68b36"],["Терракота","#bb704d"],["Бордовый","#a54557"],["Сиреневый","#8967a1"],["Белый","#ffffff"]
+    ];
+    let colorSource;
+    function placePaintPopup(panel,anchor) {
+      if(!panel.matches(":popover-open")) return;
+      const r=anchor.getBoundingClientRect();
+      const right=viewport.getBoundingClientRect().right;
+      panel.style.left=Math.max(6,Math.min(r.left-60,right-panel.offsetWidth-6))+"px";
+      panel.style.top=r.bottom+10+"px";
+    }
+    function positionPaint() {
+      placePaintPopup(strokeOptions,document.getElementById("strokePreview"));
+      placePaintPopup(swatches,colorSource);
+    }
+    strokeOptions.addEventListener("toggle",positionPaint);
+    window.addEventListener("resize",positionPaint);
+    for(const input of document.querySelectorAll('.toolStrip input[type=color]')) {
+      input.onclick=e=>{
+        e.preventDefault();
+        colorSource=input;
+        for(const b of swatches.children) b.setAttribute("aria-pressed",b.value===input.value);
+        swatches.showPopover();
+        positionPaint();
+      };
+    }
+    for(const [name,value] of palette) {
+      const btn=document.createElement("button");
+      btn.title=name;
+      btn.setAttribute("aria-label",name);
+      btn.value=value;
+      btn.style.background=value;
+      btn.onclick=()=>{
+        colorSource.value=value;
+        swatches.hidePopover();
+        colorSource.dispatchEvent(new Event("input",{bubbles:true}));
+        colorSource.dispatchEvent(new Event("change",{bubbles:true}));
+      };
+      swatches.append(btn);
+    }
+    function dashArray(pattern,width) {
+      const u=Math.max(1.5,width);
+      return {dash:[4*u,3*u],dots:[.01,2.7*u],mixed:[4*u,2.5*u,.01,2.5*u]}[pattern]?.join(" ") || "none";
+    }
+    patterns.onchange=()=>updateBrush();
+    document.getElementById("widthPresets").onclick=e=>{
+      if(!e.target.matches("button")) return;
+      widthInput.value=e.target.textContent;
+      updateBrush();
+    };
+    function updateBrush() {
+      const brush = currentBrush;
+      brush.width = widthInput.valueAsNumber;
+      brush.pattern = patterns.querySelector(":checked").value;
+      const sample=document.getElementById("strokeSample");
+      sample.setAttribute("stroke",colorInput.value);
+      sample.setAttribute("stroke-width",Math.min(brush.width,12));
+      sample.setAttribute("stroke-dasharray",dashArray(brush.pattern,Math.min(brush.width,4)));
+      for(const b of document.querySelectorAll("#widthPresets button"))
+        b.setAttribute("aria-pressed",Number(b.textContent)===brush.width);
+      brush.color = colorInput.value;
+      brush.opacity = (100 - transparencyInput.valueAsNumber) / 100;
+      document.getElementById("transparencyValue").value = transparencyInput.value + "%";
+      document.getElementById("widthValue").value = brush.width + " px";
+      if (brush === brushes.polygon || brush === shapeBrush) {
+        brush.fill = fillColor.value;
+        brush.fillOpacity = (100-fillTransparency.valueAsNumber)/100;
+        document.getElementById("fillValue").value = fillTransparency.value + "%";
+        if (tool==="polygon") previewPolygon();
+      }
+    }
+    fillColor.oninput = fillTransparency.oninput = widthInput.oninput = colorInput.oninput = transparencyInput.oninput = updateBrush;
+
+    const toolbar=document.querySelector(".menu");
+    const grip=document.getElementById("toolGrip");
+    const toolItems=document.getElementById("toolItems");
+    const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
+    let toolbarDrag=null, docked=false, menuPosition=null;
+
+    function placeToolbar() {
+      const board=viewport.getBoundingClientRect();
+      const w=toolbar.offsetWidth,h=toolbar.offsetHeight;
+      const left=menuPosition?.x ?? board.left+7;
+      const top=menuPosition?.y ?? (board.top+board.bottom-h)/2;
+      toolbar.style.left=clamp(left,board.left+5,board.right-w-5)+"px";
+      toolbar.style.top=(docked ? board.bottom-h-8 : clamp(top,68,board.bottom-h-64))+"px";
+      placePanels();
+    }
+
+    function orientToolbar(horizontal) {
+      if(docked===horizontal) return;
+      docked=horizontal;
+      toolbar.classList.toggle("horizontal",docked);
+      document.body.classList.toggle("docked",docked);
+      toolItems.scrollTop=toolItems.scrollLeft=0;
+    }
+
+    grip.addEventListener("pointerdown",e=>{
+      if(e.button!==0 || toolbarDrag) return;
+      const rect=toolbar.getBoundingClientRect();
+      toolbarDrag={id:e.pointerId,x:e.clientX-rect.left,y:e.clientY-rect.top};
+      grip.setPointerCapture(e.pointerId);
+    });
+    grip.addEventListener("pointermove",e=>{
+      if(toolbarDrag?.id!==e.pointerId) return;
+      const bottom=viewport.getBoundingClientRect().bottom;
+      orientToolbar(e.clientY>bottom-(docked?132:90));
+      menuPosition={x:e.clientX-toolbarDrag.x,y:e.clientY-toolbarDrag.y};
+      placeToolbar();
+    });
+    grip.addEventListener("lostpointercapture",()=>toolbarDrag=null);
+    grip.ondblclick=()=>{
+      orientToolbar(false);
+      menuPosition=null;
+      placeToolbar();
+    };
+    toolItems.addEventListener("wheel",e=>{
+      if(!docked || e.deltaX || toolItems.scrollWidth<=toolItems.clientWidth) return;
+      e.preventDefault();
+      toolItems.scrollLeft+=e.deltaY;
+    },{passive:false});
+    new ResizeObserver(placeToolbar).observe(viewport);
+    placeToolbar();
+
+    function placePanels() {
+      const panel = shapeList;
+      if (!panel.matches(":popover-open")) return;
+      const rect = shapeToggle.getBoundingClientRect();
+      const board=viewport.getBoundingClientRect();
+      const bar=toolbar.getBoundingClientRect();
+      panel.style.maxWidth=Math.max(60,board.width-20)+"px";
+      const w=panel.offsetWidth,h=panel.offsetHeight;
+      const x=docked ? rect.left-w/2 : rect.right+w+10<board.right ? rect.right+10 : rect.left-w-10;
+      const y=docked ? bar.top-h-8 : rect.top;
+      panel.style.left=clamp(x,board.left+5,board.right-w-5)+"px";
+      panel.style.top=clamp(y,8,board.bottom-h-5)+"px";
+    }
+    shapeList.addEventListener("toggle", () => {
+      shapeToggle.setAttribute("aria-expanded", shapeList.matches(":popover-open"));
+      placePanels();
+    });
+    window.addEventListener("resize", placePanels);
+    toolItems.addEventListener("scroll", placePanels);
+
+    function setTool(nextTool) {
+      if (gesture) return;
+
+      if (tool !== nextTool) {
+        byId("selectionBar").hidden = true;
+        selected = [];
+        vertices = [];
+        overlay.replaceChildren();
+      }
+      const leavingCut=tool==="section" && nextTool!=="section";
+      tool = nextTool;
+      if(leavingCut) {
+        cutTarget=null;
+        marks=[];
+        refreshCuts();
+      }
+      showSettings(tool);
+      viewport.dataset.tool = tool;
+
+      shapeToggle.classList.toggle("active", shapes.has(tool));
+      toolButtons.forEach(button => {
+        button.setAttribute("aria-pressed", button.dataset.tool === tool);
+        button.classList.toggle("active", button.dataset.tool === tool);
+      });
+    }
+
+    function showSettings(name) {
+      field("selectedTools").hidden=true;
+      field("sectionPanel").hidden=name!=="section";
+      field("startCut").hidden=!solid(name);
+      field("textPanel").hidden = name !== "text";
+      field("tablePanel").hidden = name !== "table";
+      field("eraserPanel").hidden = name !== "eraser";
+      if(strokeOptions.matches(":popover-open")) strokeOptions.hidePopover();
+      if(swatches.matches(":popover-open")) swatches.hidePopover();
+      currentBrush = shapes.has(name) ? shapeBrush : brushes[name];
+      brushPanel.hidden = !currentBrush;
+      if (!currentBrush) return;
+      const button = [...toolButtons].find(b => b.dataset.tool === name);
+      field("brushName").textContent = button.getAttribute("aria-label") || button.title;
+      field("brushName").hidden = name === "line";
+      field("lineMode").hidden = name !== "line";
+      const fill = currentBrush === shapeBrush || name === "polygon";
+      field("polygonStyle").hidden = !fill;
+      field("fillOptions").hidden = !fill;
+      for(const input of patterns.querySelectorAll("input")) input.checked=input.value===(currentBrush.pattern || "solid");
+      if (fill) {
+        fillColor.value = currentBrush.fill;
+        fillTransparency.value = Math.round(100*(1-currentBrush.fillOpacity));
+      }
+      widthInput.value = currentBrush.width;
+      colorInput.value = currentBrush.color;
+      transparencyInput.value = Math.round(100*(1-currentBrush.opacity));
+      brushPanel.scrollLeft = 0;
+      updateBrush();
+    }
+
+    toolButtons.forEach(button => {
+      button.addEventListener("click", () => {
+        setTool(button.dataset.tool);
+        if (shapeList.matches(":popover-open")) shapeList.hidePopover();
+      });
+    });
+
+    const fonts = ["system-ui, sans-serif", '"Segoe Script", "Segoe Print", cursive', 'Consolas, "Courier New", monospace'];
+    const blockTypes = new Set(["table","text","axes"]);
+    const field = id => document.getElementById(id);
+
+    const content = field("written");
+    const fontPicker = field("fontPicker");
+
+
+    function svgNode(parent, tag, attrs) {
+      const node = document.createElementNS(SVG_NS,tag);
+      for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+      parent.append(node);
+      return node;
+    }
+
+    function corners(p,w,h) {
+      return [p,{x:p.x+w,y:p.y},{x:p.x+w,y:p.y+h},{x:p.x,y:p.y+h},p];
+    }
+
+    // Первые четыре точки задают локальные оси блока после поворота и растяжения.
+    function blockMatrix(stroke) {
+      const [a,b,,d] = stroke.points;
+      const {w,h} = stroke.block;
+      return new DOMMatrix([(b.x-a.x)/w,(b.y-a.y)/w,(d.x-a.x)/h,(d.y-a.y)/h,a.x,a.y]);
+    }
+    function blockPoint(stroke,p) {
+      if (!stroke.block) return null;
+      const q = blockMatrix(stroke).inverse().transformPoint(p);
+      return q.x>=0 && q.y>=0 && q.x<stroke.block.w && q.y<stroke.block.h ? q : null;
+    }
+
+    function renderBlock(s) {
+      if (!s.block || s.points.length<4) return;
+      const {w,h,rows,cols,values} = s.block;
+      let group = s.element.firstChild;
+      if (!group) {
+        group = svgNode(s.element,"g",{});
+        if (s.type==="axes") {
+          const cx=w/2, cy=h/2, tip=Math.min(10,w/6,h/6);
+          let path = "M0 "+cy+"H"+w+"m-"+tip+" -"+tip/2+"L"+w+" "+cy+"l-"+tip+" "+tip/2+
+            "M"+cx+" "+h+"V0m-"+tip/2+" "+tip+"L"+cx+" 0l"+tip/2+" "+tip;
+          for (let n=1;n<Math.max(cx,cy)/20;n++) for (const sign of [-1,1]) {
+            const t=n*sign*20;
+            if (Math.abs(t)<cx-tip) path+="M"+(cx+t)+" "+(cy-4)+"v8";
+            if (Math.abs(t)<cy-tip) path+="M"+(cx-4)+" "+(cy+t)+"h8";
+          }
+          svgNode(group,"path",{d:path});
+          if (w>80 && h>80) {
+            for (const [label,x,y] of [["x",w-14,cy+18],["y",cx+8,15]]) {
+              svgNode(group,"text",{x,y,stroke:"none",fill:s.color,"fill-opacity":s.opacity,
+                "font-size":15,"font-style":"italic"}).textContent=label;
+            }
+          }
+        } else {
+          const cw=w/cols, ch=h/rows;
+          if (s.type==="table") {
+            let path="";
+            for(let i=0;i<=cols;i++) path+="M"+i*cw+" 0V"+h;
+            for(let i=0;i<=rows;i++) path+="M0 "+i*ch+"H"+w;
+            svgNode(group,"path",{d:path,"stroke-width":1.5});
+            for (const mark of s.block.ink || []) {
+              const d=mark.points.map((q,i)=>(i?"L":"M")+q.x+" "+q.y).join(" ");
+              svgNode(group,"path",{d:mark.points.length===1 ? d+"l.01 0" : d,
+                stroke:mark.color,"stroke-dasharray":dashArray(mark.pattern,mark.width),"stroke-width":mark.width,"stroke-opacity":mark.opacity});
+            }
+          }
+          values.forEach((value,i)=>{
+            if (!value) return;
+            const lines=value.text.split("\n");
+            const size=textSize(lines,s.type==="table",ch);
+            const font=fontFor(value);
+            const x=(i%cols)*cw+6, y=Math.floor(i/cols)*ch+4;
+            lines.forEach((line,j)=>{
+              const text=svgNode(group,"text",{x,y:y+size*(1+j*1.2),"font-family":font,
+                "data-cell":i,"xml:space":"preserve","font-size":size,fill:value.color || s.color,"fill-opacity":1,stroke:"none"});
+              text.textContent=line;
+              if (measure(line,font,size)>cw-12) {
+                text.setAttribute("textLength",cw-12);
+                text.setAttribute("lengthAdjust","spacingAndGlyphs");
+              }
+            });
+          });
+        }
+      }
+      group.setAttribute("transform",blockMatrix(s).toString());
+    }
+
+    const ruler=document.createElement("canvas").getContext("2d");
+    function measure(text,font,size) {
+      ruler.font=size+"px "+font;
+      return ruler.measureText(text).width;
+    }
+
+    let editing=null;
+    const textColor=field("textColor");
+    const fontFor=value=>fonts[value.font] || fonts[0];
+
+    function textSize(lines,table,cellHeight) {
+      return table?Math.min(18,(cellHeight-6)/lines.length/1.2):24;
+    }
+
+    function textDimensions(lines,font,size) {
+      const w=Math.max(32,...lines.map(line=>measure(line,font,size)))+14;
+      return {w,h:Math.ceil(lines.length*size*1.2)+10};
+    }
+
+    function fitInput() {
+      if(!editing) return;
+      const {table,cw,ch}=editing;
+      const font=fonts[fontPicker.selectedIndex];
+      const lines=content.value.split("\n");
+      const size=textSize(lines,table,ch);
+      const {w,h}=textDimensions(lines,font,size);
+      content.classList.toggle("graphite",textColor.value==="#192a3b");
+      Object.assign(content.style,{
+        fontFamily:font,fontSize:size+"px",lineHeight:"1.2",color:textColor.value,
+        width:(table?cw:Math.max(92,w+6))+"px",height:(table?ch:h)+"px"
+      });
+    }
+
+    function writeAt(p) {
+      finishWriting();
+      const target=strokes.findLast(s=>s.type!=="axes" && blockPoint(s,p));
+      const table=target?.type==="table";
+      const m=target?blockMatrix(target):new DOMMatrix().translate(p.x,p.y);
+      let cell=0,cw=0,ch=0;
+      if(table){
+        const q=blockPoint(target,p), {w,h,cols,rows}=target.block;
+        cw=w/cols; ch=h/rows;
+        const col=Math.floor(q.x/cw),row=Math.floor(q.y/ch);
+        cell=row*cols+col;
+        m.translateSelf(col*cw,row*ch);
+      }
+      const old=target?.block.values[cell];
+      if(old) {
+        fontPicker.selectedIndex=old.font;
+        textColor.value=old.color || target.color;
+      }
+      const previous=target?.element.querySelectorAll('text[data-cell="'+cell+'"]') || [];
+      for(const line of previous) line.style.visibility="hidden";
+      editing={target,table,cell,cw,ch,m,previous};
+      content.value=old?.text || "";
+      content.style.transform=m.toString();
+      content.hidden=false;
+      fitInput();
+      content.focus({preventScroll:true});
+      content.setSelectionRange(content.value.length,content.value.length);
+    }
+
+    function finishWriting(cancel=false) {
+      if(!editing) return;
+      const {target,table,cell,m,previous}=editing;
+      editing=null;
+      content.hidden=true;
+      for(const line of previous) line.style.visibility="";
+      if(cancel) return;
+      const value={text:content.value,font:fontPicker.selectedIndex,color:textColor.value};
+      if(!value.text.trim() && !table) {
+        if(target) removeObjects([target]);
+        return;
+      }
+      const s=target || createStroke("text",{x:m.e,y:m.f});
+      if(!table) {
+        const {w,h}=textDimensions(value.text.split("\n"),fontFor(value),24);
+        s.block={w,h,cols:1,rows:1,values:[]};
+        s.points=corners({x:0,y:0},w,h).map(q=>{
+          const {x,y}=m.transformPoint(q);
+          return {x,y};
+        });
+      }
+      s.block.values[cell]=value;
+      s.element.replaceChildren();
+      updateStroke(s);
+      saveNotebook();
+    }
+
+    content.oninput=fitInput;
+    fontPicker.onchange=()=>{fitInput();if(editing) content.focus({preventScroll:true});};
+    textColor.oninput=fitInput;
+    textColor.onchange=()=>{if(editing) content.focus({preventScroll:true});};
+    content.onkeydown=e=>{
+      if(e.isComposing) return;
+      if(e.key==="Escape" || (e.key==="Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        finishWriting(e.key==="Escape");
+      }
+    };
+    document.addEventListener("pointerdown",e=>{
+      if(editing && e.target!==content && !e.target.closest("#textPanel,#swatches")) finishWriting();
+    },true);
+    document.addEventListener("focusin",e=>{
+      if(editing && e.target!==content && !e.target.closest("#textPanel,#swatches")) finishWriting();
+    });
+    content.onpointerdown=e=>e.stopPropagation();
+    content.onwheel=e=>e.stopPropagation();
+    window.addEventListener("pagehide",()=>{finishWriting();flushSave();});
+
+
+    function insertTable(p) {
+      const rows=field("tableRows").valueAsNumber,cols=field("tableCols").valueAsNumber;
+      const w=cols*120,h=rows*60;
+      const s=createStroke("table",p);
+      s.block={w,h,rows,cols,values:[]};
+      s.points=corners(p,w,h);
+      updateStroke(s);
+      saveNotebook();
+      setTool("text");
+    }
+
+    function updateLine(s) {
+      const a=gesture.startPoint, b=s.points[1] || a;
+      if (s.type==="axes") {
+        const w=Math.max(1,Math.abs(b.x-a.x)),h=Math.max(1,Math.abs(b.y-a.y));
+        const start={x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)};
+        s.block={w,h};
+        s.points=corners(start,w,h);
+        s.element.replaceChildren();
+      }
+      updateStroke(s);
+    }
+
+    // СОЗДАНИЕ ЛИНИЙ
+
+    function createStroke(type, point, {width, color, opacity = 1, fill = "none", fillOpacity = 0, pattern = "solid"} = brushes[type] || defaultBrush) {
+      const element = document.createElementNS(
+        SVG_NS,
+        (solid(type) || blockTypes.has(type)) ? "g" : type === "line" ? "line" : "path"
+      );
+
+      element.setAttribute("fill", fill);
+      element.setAttribute("fill-opacity", fillOpacity);
+      element.setAttribute("stroke", color);
+      element.setAttribute("stroke-opacity", opacity);
+      element.setAttribute("stroke-width", width);
+      element.setAttribute("stroke-dasharray",dashArray(pattern,width));
+      element.setAttribute("stroke-linecap", "round");
+      element.setAttribute("stroke-linejoin", "round");
+
+      ink.appendChild(element);
+
+      const stroke = {
+        type,
+        width, color, opacity, fill, fillOpacity, pattern,
+        points: [point],
+        element
+      };
+
+      strokes.push(stroke);
+      updateStroke(stroke);
+
+      return stroke;
+    }
+
+    function updateStroke(stroke) {
+      if(solid(stroke.type)) return drawSolid(stroke);
+      if (blockTypes.has(stroke.type)) return renderBlock(stroke);
+      if (stroke.type === "vector") {
+        const [a,b=a]=stroke.points;
+        const angle=Math.atan2(b.y-a.y,b.x-a.x);
+        const size=Math.min(Math.hypot(b.x-a.x,b.y-a.y)*.45,12+stroke.width);
+        const wing=d=>[b.x-size*Math.cos(angle+d),b.y-size*Math.sin(angle+d)].join(" ");
+        stroke.element.setAttribute("d","M"+a.x+" "+a.y+"L"+b.x+" "+b.y+"M"+wing(.5)+"L"+b.x+" "+b.y+" "+wing(-.5));
+        return;
+      }
+      if (stroke.type === "line") {
+        const [start, end = start] = stroke.points;
+
+        stroke.element.setAttribute("x1", start.x);
+        stroke.element.setAttribute("y1", start.y);
+        stroke.element.setAttribute("x2", end.x);
+        stroke.element.setAttribute("y2", end.y);
+
+      } else {
+        const points = stroke.points;
+
+        const d = points.length === 1
+          ? `M ${points[0].x} ${points[0].y} l 0.01 0`
+          : points.map((p, i) =>
+              `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`
+            ).join(" ");
+
+        stroke.element.setAttribute("d", d);
+      }
+    }
+
+    // SHIFT: ГОРИЗОНТАЛЬНАЯ ИЛИ ВЕРТИКАЛЬНАЯ ЛИНИЯ
+
+    function getLineEndpoint(start, point, shiftPressed) {
+      if (!shiftPressed) return point;
+
+      const dx = point.x - start.x;
+      const dy = point.y - start.y;
+
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        return {
+          x: point.x,
+          y: start.y
+        };
+      }
+
+      return {
+        x: start.x,
+        y: point.y
+      };
+    }
+
+    // ГЕОМЕТРИЯ ДЛЯ ЛАСТИКА
+
+    function distanceToSegment(p, a, b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+
+      const length2 = dx * dx + dy * dy;
+
+      if (length2 === 0) {
+        return (p.x-a.x)**2 + (p.y-a.y)**2;
+      }
+
+      const t = Math.max(0, Math.min(1,
+        ((p.x-a.x)*dx + (p.y-a.y)*dy) / length2
+      ));
+
+      const x = a.x + dx*t;
+      const y = a.y + dy*t;
+
+      return (p.x-x)**2 + (p.y-y)**2;
+    }
+
+    function orientation(a,b,c) {
+      return (b.x-a.x)*(c.y-a.y)
+           - (b.y-a.y)*(c.x-a.x);
+    }
+
+    function onSegment(a,b,p) {
+      return p.x >= Math.min(a.x,b.x)
+          && p.x <= Math.max(a.x,b.x)
+          && p.y >= Math.min(a.y,b.y)
+          && p.y <= Math.max(a.y,b.y);
+    }
+
+    function segmentsIntersect(a,b,c,d) {
+      const o1 = orientation(a,b,c);
+      const o2 = orientation(a,b,d);
+      const o3 = orientation(c,d,a);
+      const o4 = orientation(c,d,b);
+
+      if (
+        ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) &&
+        ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))
+      ) return true;
+
+      const eps = 1e-8;
+
+      return (
+        Math.abs(o1) < eps && onSegment(a,b,c) ||
+        Math.abs(o2) < eps && onSegment(a,b,d) ||
+        Math.abs(o3) < eps && onSegment(c,d,a) ||
+        Math.abs(o4) < eps && onSegment(c,d,b)
+      );
+    }
+
+    function segmentDistance(a,b,c,d) {
+      if (segmentsIntersect(a,b,c,d)) return 0;
+
+      return Math.min(
+        distanceToSegment(a,c,d),
+        distanceToSegment(b,c,d),
+        distanceToSegment(c,a,b),
+        distanceToSegment(d,a,b)
+      );
+    }
+
+    // ЛАСТИК
+
+    function attachHandwriting(pen) {
+      const table=strokes.findLast(s=>s.type==="table" && blockPoint(s,pen.points[0]));
+      if (!table) return;
+      const inverse=blockMatrix(table).inverse();
+      const points=pen.points.map(p=>{
+        const {x,y}=inverse.transformPoint(p);
+        return {x,y};
+      });
+      if (points.some(p=>p.x<0 || p.y<0 || p.x>table.block.w || p.y>table.block.h)) return;
+      const {color,width,opacity,pattern}=pen;
+      (table.block.ink ??= []).push({points,color,width,opacity,pattern});
+      pen.element.remove();
+      strokes.splice(strokes.indexOf(pen),1);
+      table.element.replaceChildren();
+      renderBlock(table);
+    }
+
+    function eraseBetween(previousPoint, point) {
+      const radius = eraserSize.valueAsNumber / camera.scale;
+
+      for (let i = strokes.length - 1; i >= 0; i--) {
+        const stroke = strokes[i];
+        if (stroke.type==="table") {
+          const marks=stroke.block.ink || [];
+          const m=blockMatrix(stroke);
+          const scale=Math.hypot(m.a,m.b);
+          const remaining=marks.filter(mark=>!mark.points.some((p,j,points)=>
+            segmentDistance(previousPoint,point,m.transformPoint(points[j-1] || p),
+              m.transformPoint(p)) <= (radius+mark.width*scale/2)**2));
+          if (remaining.length!==marks.length) {
+            stroke.block.ink=remaining;
+            stroke.element.replaceChildren();
+            renderBlock(stroke);
+          }
+          continue;
+        }
+        const radius2 = (radius + stroke.width / 2) ** 2;
+        const pts = stroke.points;
+        let touched = false;
+
+        if (pts.length === 1) {
+          touched =
+            distanceToSegment(
+              pts[0],
+              previousPoint,
+              point
+            ) <= radius2;
+
+        } else {
+          for (let j = 1; j < pts.length; j++) {
+            if (
+              segmentDistance(
+                previousPoint,
+                point,
+                pts[j-1],
+                pts[j]
+              ) <= radius2
+            ) {
+              touched = true;
+              break;
+            }
+          }
+        }
+
+        if (touched) {
+          stroke.element.remove();
+          strokes.splice(i, 1);
+        }
+      }
+
+      // Удаление вставленных картинок
+
+      for (let i = pastedImages.length - 1; i >= 0; i--) {
+        const image = pastedImages[i];
+
+        if (insideImage(image, previousPoint, radius) || insideImage(image, point, radius)) {
+          image.element.remove();
+          URL.revokeObjectURL(image.url);
+          pastedImages.splice(i, 1);
+        }
+      }
+    }
+
+    // ВСТАВКА КАРТИНОК ЧЕРЕЗ CTRL+V
+
+    document.addEventListener("paste", e => {
+      const items = Array.from(e.clipboardData?.items || []);
+
+      if (!username || e.target.matches?.("input,textarea") || document.querySelector("dialog[open]")) return;
+      const imageItems = items.filter(item =>
+        item.kind === "file" &&
+        item.type.startsWith("image/")
+      );
+
+      if (!imageItems.length) return;
+
+      e.preventDefault();
+
+      // Координаты центра экрана
+      const center = screenToWorld(
+        viewport.clientWidth / 2,
+        viewport.clientHeight / 2
+      );
+
+      for (const item of imageItems) {
+        const file = item.getAsFile();
+        if (!file) continue;
+
+        const reader = new FileReader(); let url;
+        const image = new Image();
+
+        image.draggable = false;
+
+        image.onload = () => {
+          // Размер с сохранением пропорций
+          const maxW = 480;
+          const maxH = 360;
+
+          const ratio = Math.min(
+            1,
+            maxW / image.naturalWidth,
+            maxH / image.naturalHeight
+          );
+
+          const width = image.naturalWidth * ratio;
+          const height = image.naturalHeight * ratio;
+
+          const x = center.x - width / 2;
+          const y = center.y - height / 2;
+
+          image.style.left = `${x}px`;
+          image.style.top = `${y}px`;
+          image.style.width = `${width}px`;
+          image.style.height = `${height}px`;
+
+          imagesLayer.appendChild(image);
+
+          pastedImages.push({
+            x,
+            y,
+            width,
+            height,
+            element: image,
+            url
+          });
+          saveNotebook();
+        };
+
+        image.onerror = () => {
+          notify("Не удалось вставить изображение.");
+        };
+
+        reader.onload = () => { url = reader.result; image.src = url; }; reader.onerror = image.onerror; reader.readAsDataURL(file);
+      }
+    });
+
+    // ОТОБРАЖЕНИЕ КООРДИНАТ СТРАНИЦ
+
+    // Сетка перемещается вместе с камерой. Метки меняются только на границах страниц.
+    let labelKey="", paintedScale=0, cameraFrame=0;
+    function renderPageCoords(pageW,pageH) {
+      const w=viewport.clientWidth,h=viewport.clientHeight;
+      const col=Math.floor(-camera.x/pageW),row=Math.floor(-camera.y/pageH);
+      const cols=Math.ceil(w/pageW)+1,rows=Math.ceil(h/pageH)+1;
+      const center="("+(Math.floor((w/2-camera.x)/pageW)+1)+":"+
+        (Math.floor((h/2-camera.y)/pageH)+1)+")";
+      if(currentPageHud.textContent!==center) currentPageHud.textContent=center;
+      pageLabels.style.transform="translate3d("+(camera.x+col*pageW)+"px,"+(camera.y+row*pageH)+"px,0)";
+      const key=[col,row,cols,rows,pageW].join("/");
+      if(key===labelKey) return;
+      labelKey=key;
+      const count=cols*rows>180?0:cols*rows;
+      while(pageLabels.childElementCount>count) pageLabels.lastChild.remove();
+      for(let i=0;i<count;i++) {
+        const x=i%cols, y=Math.floor(i/cols);
+        let label=pageLabels.children[i];
+        if(!label) {
+          label=document.createElement("div");
+          label.className="page-coord";
+          pageLabels.append(label);
+        }
+        label.textContent="("+(col+x+1)+":"+(row+y+1)+")";
+        label.style.left=x*pageW+"px";
+        label.style.top=y*pageH+"px";
+      }
+    }
+
+    function requestRender() {
+      if(!cameraFrame) cameraFrame=requestAnimationFrame(render);
+    }
+
+    function render() {
+      cameraFrame=0;
+      const cell=BASE_CELL*camera.scale;
+      const pageW=PAGE_W*camera.scale, pageH=PAGE_H*camera.scale;
+      renderPageCoords(pageW,pageH);
+      if(paintedScale!==camera.scale) {
+        paintedScale=camera.scale;
+        const page=pageW+"px "+pageH+"px",grid=cell+"px "+cell+"px";
+        viewport.style.backgroundSize=[page,page,grid,grid].join(",");
+        zoomLabel.textContent=Math.round(camera.scale*100)+"%";
+        if(selected.length) showSelection();
+      }
+      viewport.style.backgroundPosition=camera.x+"px "+camera.y+"px";
+      world.style.transform="translate3d("+camera.x+"px,"+camera.y+"px,0) scale("+camera.scale+")";
+    }
+
+
+    // Координаты внутри тела задаются долями трёх рёбер от передней верхней левой вершины.
+    const solid = type => type==="box" || type==="cube";
+    const corners3 = Array.from({length:8},(_,i)=>[i&1,(i>>1)&1,(i>>2)&1]);
+    const edges3 = [];
+    for(let i=0;i<8;i++) for(const bit of [1,2,4]) {
+      if (!(i&bit)) edges3.push([i,i+bit]);
+    }
+    const sub3 = (a,b)=>a.map((v,i)=>v-b[i]);
+    const dot3 = (a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+    const cross3 = ([x,y,z],[u,v,w])=>[y*w-z*v,z*u-x*w,x*v-y*u];
+    const mix3 = (a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+    function project(s,[u,v,w]) {
+      const [a,d,,b,,c]=s.points;
+      return {x:a.x+u*(b.x-a.x)+v*(d.x-a.x)+w*(c.x-a.x),
+              y:a.y+u*(b.y-a.y)+v*(d.y-a.y)+w*(c.y-a.y)};
+    }
+
+    function sectionPolygon([a,b,c]) {
+      const axis=sub3(b,a), n=cross3(axis,sub3(c,a));
+      const length=Math.hypot(...n);
+      if(length<1e-8) return [];
+      const normal=n.map(v=>v/length), points=[];
+      for(const [i,j] of edges3) {
+        const p=corners3[i], q=corners3[j];
+        const d=dot3(normal,sub3(p,a)), e=dot3(normal,sub3(q,a));
+        if(Math.abs(d)<1e-8) points.push(p);
+        if(Math.abs(e)<1e-8) points.push(q);
+        if(d*e<0) points.push(mix3(p,q,d/(d-e)));
+      }
+      const unique=points.filter((p,i)=>!points.slice(0,i).some(q=>Math.hypot(...sub3(p,q))<1e-7));
+      const center=[0,1,2].map(k=>unique.reduce((sum,p)=>sum+p[k],0)/unique.length);
+      const vertical=cross3(normal,axis);
+      const angle=p=>Math.atan2(dot3(sub3(p,center),vertical),dot3(sub3(p,center),axis));
+      return unique.sort((p,q)=>angle(p)-angle(q));
+    }
+
+    let cutTarget=null, marks=[];
+    function drawSolid(s) {
+      s.element.replaceChildren();
+      if(s.points.length<11) return;
+      const pts=corners3.map(q=>project(s,q));
+      const coords=ids=>ids.map(i=>pts[i].x+","+pts[i].y).join(" ");
+      svgNode(s.element,"polygon",{points:coords([0,4,5,7,3,2]),stroke:"none"});
+      if(s.section || tool==="section") {
+        svgNode(s.element,"polyline",{points:coords([4,6,7]),fill:"none","stroke-dasharray":"6 5","stroke-opacity":.55});
+        svgNode(s.element,"polyline",{points:coords([2,6]),fill:"none","stroke-dasharray":"6 5","stroke-opacity":.55});
+      }
+      if(s.section) {
+        const polygon=sectionPolygon(s.section.marks).map(q=>project(s,q));
+        svgNode(s.element,"polygon",{points:polygon.map(p=>p.x+","+p.y).join(" "),
+          fill:s.section.color,"fill-opacity":.38,stroke:s.section.color,"stroke-opacity":1,"stroke-width":2.5});
+      }
+      svgNode(s.element,"polyline",{points:coords([0,2,3,1,0,4,5,7,3,1,5]),fill:"none"});
+      const active=cutTarget===s && marks.length ? marks : s.section?.marks || [];
+      for(const q of active) {
+        const p=project(s,q);
+        svgNode(s.element,"circle",{cx:p.x,cy:p.y,r:4/camera.scale,fill:"white","fill-opacity":1,
+          stroke:cutTarget===s && marks.length ? field("sectionColor").value : s.section.color,"stroke-opacity":1,"stroke-width":2/camera.scale});
+      }
+    }
+
+    function nearestEdge(p) {
+      let best=13/camera.scale, result=null;
+      for(const s of cutTarget?[cutTarget]:strokes.slice().reverse()) {
+        if(!solid(s.type) || s.points.length<11) continue;
+        for(const [i,j] of edges3) {
+          const a=project(s,corners3[i]), b=project(s,corners3[j]);
+          const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+          if(!len) continue;
+          let t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len));
+          const dist=Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+          if(dist>=best) continue;
+          best=dist;
+          if(Math.min(t,1-t)*Math.sqrt(len)*camera.scale<6) t=Math.round(t);
+          result={s,q:mix3(corners3[i],corners3[j],t)};
+        }
+      }
+      return result;
+    }
+    function refreshCuts() {
+      overlay.replaceChildren();
+      for(const s of strokes) if(solid(s.type)) drawSolid(s);
+      field("cutCount").textContent=marks.length+" / 3";
+      field("undoPoint").disabled=!marks.length;
+      field("clearCut").hidden=!cutTarget?.section;
+    }
+    function startCut(s) {
+      setTool("section");
+      cutTarget=s || null;
+      if(s?.section) field("sectionColor").value=s.section.color;
+      refreshCuts();
+    }
+    function addCutPoint(p) {
+      const hit=nearestEdge(p);
+      if(!hit) return notify("Нажмите на ребро куба или параллелепипеда.");
+      cutTarget=hit.s;
+      if(marks.some(q=>Math.hypot(...sub3(hit.q,q))<1e-6)) return notify("Выберите другую точку.");
+      marks.push(hit.q);
+      if(marks.length===3) {
+        if(sectionPolygon(marks).length<3) {
+          marks.pop();
+          notify("Точки лежат на одной прямой. Выберите третью точку на другом ребре.");
+        } else {
+          cutTarget.section={marks,color:field("sectionColor").value};
+          marks=[];
+          saveNotebook();
+          notify("Сечение построено.");
+        }
+      }
+      refreshCuts();
+    }
+    field("startCut").onclick=()=>startCut();
+    field("selectedCut").onclick=()=>startCut(selected[0]);
+    field("undoPoint").onclick=()=>{marks.pop();refreshCuts();};
+    field("clearCut").onclick=()=>{
+      if(!cutTarget) return;
+      delete cutTarget.section;
+      marks=[];
+      refreshCuts();
+      saveNotebook();
+    };
+    field("finishCut").onclick=()=>setTool("select");
+    field("sectionColor").oninput=()=>{
+      if(cutTarget?.section && !marks.length) cutTarget.section.color=field("sectionColor").value;
+      refreshCuts();
+    };
+    field("sectionColor").onchange=()=>saveNotebook();
+
+    const shapes = new Set(["cube","rect", "circle", "trapezoid", "box", "triangle", "diamond", "ellipse", "pentagon", "hexagon", "star", "parallelogram", "rightTriangle"]);
+    function drawShape(end) {
+      const {action, stroke, startPoint: start} = gesture;
+      if(action==="cube") {
+        const size=Math.min(Math.abs(end.x-start.x),Math.abs(end.y-start.y));
+        end={x:start.x+Math.sign(end.x-start.x)*size,y:start.y+Math.sign(end.y-start.y)*size};
+      }
+      const x = Math.min(start.x, end.x), y = Math.min(start.y, end.y);
+      const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+      const p = (dx, dy) => ({x: x + dx, y: y + dy});
+      if (action === "circle") {
+        const r = Math.min(w, h) / 2;
+        const cx = start.x + Math.sign(end.x - start.x) * r;
+        const cy = start.y + Math.sign(end.y - start.y) * r;
+        const n = Math.min(720, Math.max(64, Math.ceil(Math.sqrt(r) * 10)));
+        stroke.points = Array.from({length: n + 1}, (_, i) => {
+          const angle = 2 * Math.PI * i / n;
+          return {x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle)};
+        });
+      } else if (action === "rightTriangle") {
+        stroke.points=[p(0,0),p(0,h),p(w,h),p(0,0)];
+      } else if (action === "parallelogram") {
+        stroke.points=[p(w/4,0),p(w,0),p(w*.75,h),p(0,h),p(w/4,0)];
+      } else if (["ellipse","star","hexagon","pentagon"].includes(action)) {
+        const count={ellipse:128,star:10,hexagon:6,pentagon:5}[action];
+        const pts=Array.from({length:count},(_,i)=>{
+          const a=i*2*Math.PI/count-(action==="hexagon"?0:Math.PI/2);
+          const r=action==="star" && i%2 ? .44 : 1;
+          return {x:r*Math.cos(a),y:r*Math.sin(a)};
+        });
+        const xs=pts.map(q=>q.x),ys=pts.map(q=>q.y);
+        const l=Math.min(...xs),t=Math.min(...ys);
+        stroke.points=pts.map(q=>p(w*(q.x-l)/(Math.max(...xs)-l),h*(q.y-t)/(Math.max(...ys)-t)));
+        stroke.points.push(stroke.points[0]);
+      } else if (action === "triangle") {
+        stroke.points = [p(w/2,0), p(w,h), p(0,h), p(w/2,0)];
+      } else if (action === "diamond") {
+        stroke.points = [p(w/2,0), p(w,h/2), p(w/2,h), p(0,h/2), p(w/2,0)];
+      } else if (solid(action)) {
+        const d = Math.min(w,h) / 4;
+        const a = p(0,d), b = p(w-d,d), c = p(w-d,h), top = p(w,0);
+        stroke.points = [a,p(0,h),c,b,a,p(d,0),top,p(w,h-d),c,b,top];
+      } else {
+        const inset = action === "trapezoid" ? w / 4 : 0;
+        const first = p(inset,0);
+        stroke.points = [first,p(w-inset,0),p(w,h),p(0,h),first];
+      }
+      updateStroke(stroke);
+    }
+
+    const overlay = document.createElementNS(SVG_NS, "svg");
+    overlay.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible";
+    world.append(overlay);
+    let selected = [];
+    let vertices = [];
+
+    function guide(tag, attrs) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [key,value] of Object.entries(attrs)) node.setAttribute(key, value);
+      overlay.append(node);
+    }
+
+    function previewPolygon(cursor) {
+      overlay.replaceChildren();
+      if (!vertices.length) return;
+      const brush = brushes.polygon;
+      const pts = cursor ? [...vertices, cursor] : vertices;
+      guide("polyline", {
+        points: pts.map(p => p.x + "," + p.y).join(" "),
+        stroke: brush.color, "stroke-dasharray":dashArray(brush.pattern,brush.width), "stroke-width": brush.width, "stroke-opacity": brush.opacity,
+        fill: brush.fill, "fill-opacity": brush.fillOpacity
+      });
+      vertices.forEach(({x,y}, i) => guide("circle", {
+        cx:x, cy:y, r:3/camera.scale, fill:i ? "white" : "#ff872c",
+        stroke:"#116f84", "stroke-width":1.5/camera.scale
+      }));
+    }
+
+    function polygonClick(point) {
+      const first = vertices[0];
+      if (first && Math.hypot(point.x-first.x,point.y-first.y)*camera.scale < 12) {
+        if (vertices.length < 3) return;
+        const stroke = createStroke("polygon", first);
+        stroke.points = [...vertices, {...first}];
+        updateStroke(stroke);
+        vertices = [];
+        saveNotebook();
+      } else {
+        vertices.push(point);
+      }
+      previewPolygon();
+    }
+
+    function bounds(obj) {
+      if (obj.points) return obj.element.getBBox();
+      const c = Math.abs(Math.cos(obj.rotation || 0)), s = Math.abs(Math.sin(obj.rotation || 0));
+      const width = c*obj.width + s*obj.height, height = s*obj.width + c*obj.height;
+      return {x:obj.x+(obj.width-width)/2, y:obj.y+(obj.height-height)/2, width, height};
+    }
+
+    function hitObject(p) {
+      for (let i = strokes.length - 1; i >= 0; i--) {
+        const s = strokes[i], pts = s.points;
+        const r = 6/camera.scale + s.width/2;
+        const b = bounds(s);
+        if (p.x < b.x-r || p.x > b.x+b.width+r || p.y < b.y-r || p.y > b.y+b.height+r) continue;
+        if (blockPoint(s,p)) return s;
+        if (solid(s.type)) {
+          if(s.element.firstElementChild?.isPointInFill(p)) return s;
+        } else if ((shapes.has(s.type) || s.type === "polygon") && s.element.isPointInFill(p)) return s;
+        if (pts.some((q,j) => distanceToSegment(p, pts[j-1] || q, q) <= r*r)) return s;
+      }
+      return pastedImages.findLast(img => insideImage(img, p));
+    }
+
+    function insideImage(img, p, pad = 0) {
+      const dx = p.x-img.x-img.width/2, dy = p.y-img.y-img.height/2;
+      const c = Math.cos(img.rotation || 0), s = Math.sin(img.rotation || 0);
+      return Math.abs(dx*c+dy*s) <= img.width/2+pad && Math.abs(dy*c-dx*s) <= img.height/2+pad;
+    }
+
+    function rotatePoint({x,y}, angle) {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      return {x:x*c-y*s,y:x*s+y*c};
+    }
+
+    // Размеры рамки и маркеры вычисляются в системе координат выделения.
+    function selectionBounds() {
+      const angle = selected[0]?.rotation || 0;
+      let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
+      function include(p) {
+        const {x,y} = rotatePoint(p,-angle);
+        left = Math.min(left,x);
+        top = Math.min(top,y);
+        right = Math.max(right,x);
+        bottom = Math.max(bottom,y);
+      }
+      for (const obj of selected) {
+        if (obj.points) {
+          obj.points.forEach(include);
+        } else {
+          for (const x of [-obj.width/2,obj.width/2]) {
+            for (const y of [-obj.height/2,obj.height/2]) {
+              const offset = rotatePoint({x,y},obj.rotation || 0);
+              include({x:obj.x+obj.width/2+offset.x,y:obj.y+obj.height/2+offset.y});
+            }
+          }
+        }
+      }
+      return {angle,left,right,top,bottom,x:(left+right)/2,y:(top+bottom)/2};
+    }
+    function handles(b) {
+      const unit = 1/camera.scale, result = [];
+      const w = Math.max((b.right-b.left)/2,14*unit);
+      const h = Math.max((b.bottom-b.top)/2,14*unit);
+      for (const i of [-1,0,1]) for (const j of [-1,0,1]) {
+        if (!i && !j) continue;
+        result.push({i,j,x:b.x+i*w,y:b.y+j*h,
+          cursor:!i?"ns-resize":!j?"ew-resize":i===j?"nwse-resize":"nesw-resize"});
+      }
+      result.push({rotate:true,x:b.x,y:b.y-h-36*unit,cursor:"grab"});
+      return result;
+    }
+
+    function handleAt(p) {
+      if (!selected.length) return;
+      const box = selectionBounds();
+      p = rotatePoint(p,-box.angle);
+      return handles(box).find(h => Math.hypot(p.x-h.x,p.y-h.y)*camera.scale <= 10);
+    }
+
+    function showSelection(area) {
+      field("selectedTools").hidden=!!area || selected.length!==1 || !solid(selected[0].type);
+      byId("selectionBar").hidden = !selected.length || !!area;
+      overlay.replaceChildren();
+      const unit = 1/camera.scale;
+      const style = {stroke:"#429bff","stroke-width":1.6*unit,fill:"#57bad324"};
+      if (area) return guide("rect",{...style,...area,"stroke-dasharray":5*unit});
+      if (!selected.length) return;
+      const box = selectionBounds();
+      style.transform = "rotate(" + box.angle*180/Math.PI + ")";
+      const markers = handles(box);
+      const a = markers[0], b = markers[7], knob = markers[8];
+      guide("rect",{...style,x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y});
+      guide("line",{...style,x1:knob.x,x2:knob.x,y1:a.y,y2:knob.y});
+      for (const h of markers) {
+        guide("rect",{...style,x:h.x-5*unit,y:h.y-5*unit,width:10*unit,height:10*unit,
+          fill:h.rotate?"#429bff":"white",rx:unit});
+      }
+    }
+
+    function transformSelection(p) {
+      const {handle:h,box:b,originals,startPoint} = gesture;
+      if (h.rotate) {
+        const center = rotatePoint(b,b.angle);
+        const angle = q => Math.atan2(q.y-center.y,q.x-center.x);
+        const delta = angle(p)-angle(startPoint);
+        rotateSelection(center,delta,originals);
+        return;
+      }
+      const ox = h.i>0 ? b.left : b.right, oy = h.j>0 ? b.top : b.bottom;
+      const {x:dx,y:dy} = rotatePoint({x:p.x-startPoint.x,y:p.y-startPoint.y},-b.angle);
+      const w = b.right-b.left, height = b.bottom-b.top;
+      const sx = h.i && w ? Math.max(.02,1+h.i*dx/w) : 1;
+      const sy = h.j && height ? Math.max(.02,1+h.j*dy/height) : 1;
+      function scalePoint(q) {
+        const local = rotatePoint(q,-b.angle);
+        return rotatePoint({x:ox+(local.x-ox)*sx,y:oy+(local.y-oy)*sy},b.angle);
+      }
+      selected.forEach((obj,i) => {
+        const src = originals[i];
+        if (obj.points) {
+          obj.points = src.points.map(scalePoint);
+          updateStroke(obj);
+        } else {
+          const center = scalePoint({x:src.x+src.width/2,y:src.y+src.height/2});
+          const relative = (src.rotation||0)-b.angle;
+          const c = Math.cos(relative), s = Math.sin(relative);
+          obj.width = src.width*Math.hypot(sx*c,sy*s);
+          obj.height = src.height*Math.hypot(sx*s,sy*c);
+          obj.x = center.x-obj.width/2;
+          obj.y = center.y-obj.height/2;
+          Object.assign(obj.element.style,{left:obj.x+"px",top:obj.y+"px",
+            width:obj.width+"px",height:obj.height+"px"});
+        }
+      });
+      showSelection();
+    }
+
+    function updateSelection(p) {
+      if (gesture.handle) return transformSelection(p);
+      if (gesture.moving) {
+        const dx = p.x-gesture.lastPoint.x, dy = p.y-gesture.lastPoint.y;
+        for (const obj of selected) {
+          if (obj.points) {
+            obj.points = obj.points.map(q => ({x:q.x+dx, y:q.y+dy}));
+            updateStroke(obj);
+          } else {
+            obj.x += dx;
+            obj.y += dy;
+            obj.element.style.left = obj.x + "px";
+            obj.element.style.top = obj.y + "px";
+          }
+        }
+        showSelection();
+      } else {
+        const a = gesture.startPoint;
+        const x = Math.min(a.x,p.x), y = Math.min(a.y,p.y);
+        const width = Math.abs(p.x-a.x), height = Math.abs(p.y-a.y);
+        selected = [...strokes,...pastedImages].filter(obj => {
+          const b = bounds(obj);
+          return b.x >= x && b.y >= y && b.x+b.width <= x+width && b.y+b.height <= y+height;
+        });
+        showSelection({x,y,width,height});
+      }
+    }
+
+    document.addEventListener("keydown", e => {
+      if (document.querySelector("dialog[open]") || e.target.matches?.("input,textarea")) return;
+      if (e.key === "Delete" && !gesture && selected.length) removeObjects(selected);
+      if (e.key !== "Escape" || gesture || document.querySelector(":popover-open")) return;
+      if(tool==="section") return setTool("select");
+      field("selectedTools").hidden=true;
+      vertices = [];
+      selected = [];
+      byId("selectionBar").hidden = true;
+      overlay.replaceChildren();
+    });
+
+    // НАЖАТИЕ МЫШИ
+
+    viewport.addEventListener("pointerdown", e => {
+      if (gesture) return;
+      if (e.button !== 0 && e.button !== 1) return;
+
+      e.preventDefault();
+      viewport.setPointerCapture(e.pointerId);
+
+      const action = e.button === 1 ? "pan" : tool;
+      const point = getWorldPoint(e);
+
+      if(action==="section") {
+        viewport.releasePointerCapture(e.pointerId);
+        addCutPoint(point);
+        return;
+      }
+      if (action==="text" || action==="table") {
+        viewport.releasePointerCapture(e.pointerId);
+        if (action==="text") writeAt(point);
+        else if (field("tableRows").reportValidity() && field("tableCols").reportValidity()) insertTable(point);
+        else return;
+        return;
+      }
+      gesture = {
+        pointerId: e.pointerId,
+        action,
+        startScreenX: e.clientX,
+        startScreenY: e.clientY,
+        cameraStartX: camera.x,
+        cameraStartY: camera.y,
+        startPoint: point,
+        lastPoint: point,
+        currentPoint: point,
+        stroke: null
+      };
+
+      if (action === "polygon") {
+        polygonClick(point);
+        gesture = null;
+        return;
+      }
+      if (action === "select") {
+        byId("selectionBar").hidden = true;
+        const handle = handleAt(point);
+        if (handle) {
+          Object.assign(gesture,{handle,moving:true,box:selectionBounds(),originals:selected.map(obj=>({...obj}))});
+          return;
+        }
+        const hit = hitObject(point);
+        gesture.moving = !!hit;
+        if (!hit || !selected.includes(hit)) selected = hit ? [hit] : [];
+        showSelection();
+      } else if (action === "pan") {
+        viewport.classList.add("grabbing");
+
+      } else if (action === "pen" || action === "line" || shapes.has(action)) {
+        gesture.stroke = action==="line" ? createStroke(field("lineMode").value,point,brushes.line) : createStroke(action, point, shapes.has(action) ? shapeBrush : brushes[action]);
+
+      } else if (action === "eraser") {
+        eraseBetween(point, point);
+      }
+    });
+
+    // ДВИЖЕНИЕ МЫШИ
+
+    viewport.addEventListener("pointermove", e => {
+      if(!gesture && tool==="section") {
+        overlay.replaceChildren();
+        const hit=nearestEdge(getWorldPoint(e));
+        if(hit) {
+          const p=project(hit.s,hit.q);
+          guide("circle",{cx:p.x,cy:p.y,r:6/camera.scale,fill:field("sectionColor").value,stroke:"white","stroke-width":2/camera.scale});
+        }
+      }
+      if (!gesture && tool === "select") {
+        viewport.style.setProperty("--selectionCursor",handleAt(getWorldPoint(e))?.cursor || "default");
+      }
+      if (!gesture && tool === "polygon" && vertices.length) previewPolygon(getWorldPoint(e));
+      if (!gesture || gesture.pointerId !== e.pointerId) {
+        return;
+      }
+
+      if (gesture.action === "pan") {
+        camera.x =
+          gesture.cameraStartX +
+          e.clientX - gesture.startScreenX;
+
+        camera.y =
+          gesture.cameraStartY +
+          e.clientY - gesture.startScreenY;
+
+        requestRender();
+        return;
+      }
+
+      const point = getWorldPoint(e);
+      gesture.currentPoint = point;
+
+      if (gesture.action === "select") {
+        updateSelection(point);
+      } else if (shapes.has(gesture.action)) {
+        drawShape(point);
+      } else if (gesture.action === "pen") {
+        const stroke=gesture.stroke;
+        const last=stroke.points[stroke.points.length-1];
+        if(Math.hypot(point.x-last.x,point.y-last.y)*camera.scale < .6) return;
+        stroke.points.push(point);
+        gesture.path=(gesture.path || "M"+last.x+" "+last.y)+"L"+point.x+" "+point.y;
+        if(!gesture.frame) {
+          const active=gesture;
+          active.frame=requestAnimationFrame(()=>{
+            active.frame=0;
+            stroke.element.setAttribute("d",active.path);
+          });
+        }
+
+      } else if (gesture.action === "line") {
+        gesture.stroke.points[1] = getLineEndpoint(
+          gesture.stroke.points[0],
+          point,
+          e.shiftKey
+        );
+
+        updateLine(gesture.stroke);
+
+      } else if (gesture.action === "eraser") {
+        eraseBetween(gesture.lastPoint, point);
+      }
+
+      gesture.lastPoint = point;
+    });
+
+    // ЗАВЕРШЕНИЕ ДЕЙСТВИЯ
+
+    function stopGesture(e) {
+      if (!gesture || gesture.pointerId !== e.pointerId) {
+        return;
+      }
+
+      if (gesture.action === "select") {
+        if (e.type !== "pointercancel") updateSelection(getWorldPoint(e));
+        showSelection();
+      } else if (shapes.has(gesture.action)) {
+        const point = getWorldPoint(e);
+        const start = gesture.startPoint;
+        if (e.type === "pointercancel" || point.x === start.x || point.y === start.y) {
+          gesture.stroke.element.remove();
+          strokes.splice(strokes.indexOf(gesture.stroke), 1);
+        } else {
+          drawShape(point);
+        }
+      } else if (gesture.action === "line") {
+        const point = getWorldPoint(e);
+
+        gesture.stroke.points[1] = getLineEndpoint(
+          gesture.stroke.points[0],
+          point,
+          e.shiftKey
+        );
+
+        updateLine(gesture.stroke);
+      }
+
+      if (gesture.action==="pen") {
+        if(gesture.frame) cancelAnimationFrame(gesture.frame);
+        if(gesture.path) gesture.stroke.element.setAttribute("d",gesture.path);
+        attachHandwriting(gesture.stroke);
+      }
+      if (gesture.action !== "pan" && (gesture.action !== "select" || gesture.moving)) saveNotebook();
+      gesture = null;
+      viewport.classList.remove("grabbing");
+
+      if (viewport.hasPointerCapture(e.pointerId)) {
+        viewport.releasePointerCapture(e.pointerId);
+      }
+    }
+
+    viewport.addEventListener("pointerup", stopGesture);
+    viewport.addEventListener("pointercancel", stopGesture);
+
+    // Обновление направления линии при нажатии Shift
+
+    function updateShift(e) {
+      if (e.key !== "Shift") return;
+      if (!gesture || gesture.action !== "line") return;
+
+      const shiftPressed = e.type === "keydown";
+
+      gesture.stroke.points[1] = getLineEndpoint(
+        gesture.stroke.points[0],
+        gesture.currentPoint,
+        shiftPressed
+      );
+
+      updateLine(gesture.stroke);
+    }
+
+    window.addEventListener("keydown", updateShift);
+    window.addEventListener("keyup", updateShift);
+
+    viewport.addEventListener("wheel", e => {
+      e.preventDefault();
+
+      const unit = e.deltaMode === 1
+        ? 16
+        : e.deltaMode === 2
+          ? viewport.clientHeight
+          : 1;
+
+      if (e.shiftKey) {
+        const delta =
+          e.deltaY !== 0 ? e.deltaY : e.deltaX;
+
+        camera.x -= delta * unit;
+
+      } else {
+        camera.x -= e.deltaX * unit;
+        camera.y -= e.deltaY * unit;
+      }
+
+      requestRender();
+
+    }, { passive: false });
+
+    // МАСШТАБИРОВАНИЕ ТОЛЬКО КНОПКАМИ
+
+    function zoomAt(clientX, clientY, newScale) {
+      newScale = Math.min(Math.max(newScale, 0.2), 4);
+
+      const worldX =
+        (clientX-camera.x) / camera.scale;
+
+      const worldY =
+        (clientY-camera.y) / camera.scale;
+
+      camera.scale = newScale;
+
+      camera.x =
+        clientX - worldX * camera.scale;
+
+      camera.y =
+        clientY - worldY * camera.scale;
+
+      render();
+    }
+
+    document.getElementById("zoomIn").addEventListener(
+      "click", () => {
+        zoomAt(
+          viewport.clientWidth/2,
+          viewport.clientHeight/2,
+          camera.scale*1.2
+        );
+      }
+    );
+
+    document.getElementById("zoomOut").addEventListener(
+      "click", () => {
+        zoomAt(
+          viewport.clientWidth/2,
+          viewport.clientHeight/2,
+          camera.scale/1.2
+        );
+      }
+    );
+
+    document.getElementById("resetBtn").addEventListener(
+      "click", () => {
+        camera.x = 20;
+        camera.y = 20;
+        camera.scale = 1;
+        render();
+      }
+    );
+
+    window.addEventListener("resize", render);
+
+    render();
+    const byId = id => document.getElementById(id);
+    const welcome = byId("welcome");
+    let username, noticeTimer, offline = false;
+    const sessionId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+    function notify(message) {
+      clearTimeout(noticeTimer);
+      const box = byId("notice");
+      box.textContent = [box.textContent, message].filter(Boolean).join(" ");
+      noticeTimer = setTimeout(() => box.textContent = "", 5500);
+    }
+
+    function rotateSelection(pivot,radians,originals) {
+      const c = Math.cos(radians), s = Math.sin(radians);
+      function turn({x,y}) {
+        const dx = x-pivot.x, dy = y-pivot.y;
+        return {x:pivot.x+dx*c-dy*s, y:pivot.y+dx*s+dy*c};
+      }
+      selected.forEach((obj,i) => {
+        const original = originals[i];
+        obj.rotation = (original.rotation || 0)+radians;
+        if (obj.points) {
+          obj.points = original.points.map(turn);
+          updateStroke(obj);
+        } else {
+          const center = turn({x:original.x+obj.width/2,y:original.y+obj.height/2});
+          obj.x = center.x-obj.width/2;
+          obj.y = center.y-obj.height/2;
+          Object.assign(obj.element.style, {
+            left: obj.x+"px", top: obj.y+"px", transform:"rotate("+obj.rotation+"rad)"
+          });
+        }
+      });
+      showSelection();
+    }
+
+    function removeObjects(objects) {
+      field("selectedTools").hidden=true;
+      if(tool==="section") setTool("select");
+      const targets = new Set(objects);
+      for (const list of [strokes,pastedImages]) {
+        for (let i=list.length-1;i>=0;i--) {
+          if (!targets.has(list[i])) continue;
+          list[i].element.remove();
+          list.splice(i,1);
+        }
+      }
+      selected = [];
+      vertices = [];
+      byId("selectionBar").hidden = true;
+      overlay.replaceChildren();
+      saveNotebook();
+    }
+    byId("deleteSelected").onclick = () => removeObjects(selected);
+    for (const btn of document.querySelectorAll(".cancel")) {
+      btn.onclick = () => btn.closest("dialog").close();
+    }
+    byId("trash").onclick = () => {
+      if (gesture) return;
+      const count = strokes.length + pastedImages.length;
+      byId("clearInfo").textContent = "Будут удалены все рисунки, надписи и изображения со всех страниц вашей доски. Всего объектов: " + count + ". Отменить удаление нельзя.";
+      byId("confirmClear").disabled = !count && !vertices.length;
+      byId("confirmClear").onclick = () => {
+        removeObjects([...strokes,...pastedImages]);
+        byId("clearDialog").close();
+      };
+      byId("clearDialog").showModal();
+    };
+
+    const frameWidth = byId("frameWidth");
+    const frameColor = byId("frameColor");
+    const gridColor = byId("gridColor");
+    const defaultGridColor = "#d6e4f0";
+    viewport.style.setProperty("--gridColor",defaultGridColor);
+    const settings = byId("settings");
+    const boardTheme=byId("boardTheme");
+    function applyTheme(dark,remember=false) {
+      document.documentElement.classList.toggle("night",dark);
+      boardTheme.value=dark?"dark":"light";
+      if(remember) {
+        try { localStorage.setItem("deskfilipp-board-theme",boardTheme.value); }
+        catch { notify("Тема изменена только до перезагрузки."); }
+      }
+    }
+    try { applyTheme(localStorage.getItem("deskfilipp-board-theme")==="dark"); } catch {}
+    function applyFrame(color, size, grid = defaultGridColor) {
+      viewport.style.setProperty("--gridColor",grid);
+      document.body.style.setProperty("--frame",size+"px");
+      document.body.style.setProperty("--frameColor",color);
+      const [r,g,b] = color.slice(1).match(/../g).map(hex => parseInt(hex,16));
+      byId("people").style.color = r*.299+g*.587+b*.114 > 150 ? "#191b20" : "white";
+      byId("saved").style.color = "inherit";
+      render();
+    }
+    frameWidth.oninput = () => byId("frameSize").value = frameWidth.value+" px";
+    byId("settingsBtn").onclick = () => {
+      if (gesture) return;
+      byId("newName").value = username;
+      boardTheme.value=document.documentElement.classList.contains("night")?"dark":"light";
+      byId("settingsError").textContent = "";
+      frameColor.value = document.body.style.getPropertyValue("--frameColor") || "#303136";
+      gridColor.value = viewport.style.getPropertyValue("--gridColor");
+      frameWidth.value = parseInt(getComputedStyle(document.body).getPropertyValue("--frame"));
+      frameWidth.oninput();
+      settings.showModal();
+    };
+    byId("preferences").onsubmit = async e => {
+      e.preventDefault();
+      const name = byId("newName").value.trim();
+      const error = byId("settingsError");
+      if (!name) return error.textContent = "Введите имя.";
+      const changed = username !== name;
+      try {
+        const frame={color:frameColor.value, size:frameWidth.valueAsNumber, grid:gridColor.value};
+        if(window.sharedBoard) {
+          await window.sharedBoard.request("profile",{name,frame});
+        } else {
+        const prefix="chattern:";
+        if (changed && localStorage.getItem(prefix+name) !== null) {
+          error.textContent = "Под этим именем уже сохранена другая доска. Выберите другое имя.";
+          return;
+        }
+        const data = notebookData();
+        data.frame = frame;
+        localStorage.setItem(prefix+name,JSON.stringify(data));
+        if (changed) localStorage.removeItem(prefix+username);
+        }
+      } catch {
+        error.textContent = window.sharedBoard?"Не удалось сохранить настройки на сервере.":"Не удалось сохранить настройки в браузере.";
+        return;
+      }
+      username = name;
+      applyTheme(boardTheme.value==="dark",true);
+      applyFrame(frameColor.value,frameWidth.valueAsNumber,gridColor.value);
+      settings.close();
+      if (changed) refreshUsers();
+    };
+
+    function notebookData() {
+      const color = document.body.style.getPropertyValue("--frameColor");
+      return {
+          frame: color ? {color, size:parseInt(document.body.style.getPropertyValue("--frame")),
+            grid:viewport.style.getPropertyValue("--gridColor")} : undefined,
+          lines: strokes.map(({type, points, width, color, opacity, fill, fillOpacity, rotation, block, section, pattern}) => ({type, points, width, color, opacity, fill, fillOpacity, rotation, block, section, pattern})),
+          images: pastedImages.map(({x,y,width,height,url,rotation}) => ({x,y,width,height,url,rotation}))
+      };
+    }
+
+    let pendingSave=0;
+    function saveNotebook() {
+      if(!pendingSave) byId("saved").textContent="Сохранение…";
+      clearTimeout(pendingSave);
+      pendingSave=setTimeout(flushSave,250);
+    }
+    function flushSave() {
+      if(!pendingSave) return;
+      clearTimeout(pendingSave);
+      pendingSave=0;
+      if(window.sharedBoard) return window.sharedBoard.save();
+      try {
+        localStorage.setItem("chattern:" + username, JSON.stringify(notebookData()));
+        byId("saved").textContent = "Сохранено в браузере";
+      } catch {
+        byId("saved").textContent = "Не сохранено";
+        notify("Не удалось сохранить доску. Проверьте свободное место и настройки браузера.");
+      }
+    }
+
+    document.addEventListener("visibilitychange",()=>{
+      if(document.hidden) {finishWriting();flushSave();}
+    });
+
+    function restoreNotebook() {
+      try {
+        const data = JSON.parse(localStorage.getItem("chattern:" + username));
+        if (!data) return;
+        if (data.frame) applyFrame(data.frame.color,data.frame.size,data.frame.grid);
+        restoreObjects(data);
+      } catch {
+        notify("Не удалось открыть сохранённую доску.");
+      }
+    }
+
+    function restoreObjects(data) {
+        for (const {type, points, width, color, opacity, fill, fillOpacity, rotation, block, section, pattern} of data.lines) {
+          const stroke = createStroke(type, points[0], {
+            opacity, fill, fillOpacity, pattern,
+            width: width ?? defaultBrush.width,
+            color: color ?? defaultBrush.color
+          });
+          stroke.points = points;
+          stroke.rotation = rotation || 0;
+          stroke.block = block;
+          stroke.section = section;
+          updateStroke(stroke);
+        }
+        for (const item of data.images) {
+          if (!item.url.startsWith("data:image/")) continue;
+          const image = new Image();
+          image.src = item.url;
+          for (const key of ["width", "height"]) image.style[key] = item[key] + "px";
+          image.style.left = item.x + "px";
+          image.style.top = item.y + "px";
+          image.style.transform = "rotate(" + (item.rotation || 0) + "rad)";
+          imagesLayer.appendChild(image);
+          pastedImages.push({...item, element: image});
+        }
+    }
+
+    const chat = byId("chat");
+    const messages = byId("messages");
+    const more = byId("more");
+    const videoBtn = byId("videoBtn");
+    const cameraBtn = byId("cameraBtn");
+    const videos = byId("videos");
+    let expanded = false, users = [], historyText = "", refreshTimer, refreshVersion = 0;
+    let stream = null, cameraId = "";
+    const peers = new Map();
+    const local = (location.protocol === "file:" || location.hostname.endsWith(".github.io"))
+      && !location.hash.startsWith("#sb=");
+    const channel = local && "BroadcastChannel" in window ? new BroadcastChannel("chattern-room") : null;
+    const tabs = new Map(), localChat = [];
+
+    function listUsers(people) {
+      users = people;
+      const names = [...new Set(people.map(person => person.name))];
+      if (names.length <= 3) expanded = false;
+      more.hidden = names.length <= 3;
+      more.textContent = expanded ? "Свернуть" : "Смотреть ещё ("+(names.length-3)+")";
+      byId("count").textContent = names.length;
+      byId("users").replaceChildren(...names.slice(0,expanded ? names.length : 3).map(name => {
+        const li = document.createElement("li");
+        li.textContent = name === username ? name + " (вы)" : name;
+        return li;
+      }));
+    }
+    more.onclick = () => { expanded = !expanded; listUsers(users); };
+    byId("chatBtn").onclick = e => {
+      chat.hidden = !chat.hidden;
+      e.currentTarget.setAttribute("aria-expanded", !chat.hidden);
+      if (!chat.hidden) {
+        messages.scrollTop = messages.scrollHeight;
+        byId("message").focus();
+        refreshUsers();
+      }
+    };
+    videoBtn.onclick = () => {
+      const panel = byId("videoPanel");
+      panel.hidden = !panel.hidden;
+      videoBtn.setAttribute("aria-expanded", !panel.hidden);
+      if (panel.hidden && stream) stopVideo();
+    };
+
+    function showChat(items) {
+      const text = JSON.stringify(items);
+      if (text === historyText) return;
+      historyText = text;
+      const bottom = messages.scrollHeight-messages.scrollTop-messages.clientHeight < 28;
+      messages.replaceChildren(...items.map(item => {
+        const row = document.createElement("div");
+        const author = document.createElement("strong");
+        author.textContent = item.name;
+        row.append(author,document.createTextNode(item.text));
+        return row;
+      }));
+      if (bottom) messages.scrollTop = messages.scrollHeight;
+    }
+
+    async function requestRoom(op, fields={}) {
+      if(window.sharedBoard) return window.sharedBoard.request(op,fields);
+      const response = await fetch("presence.php", {
+        method:"POST", body:new URLSearchParams({id:sessionId,name:username,op,...fields}),
+        signal:AbortSignal.timeout(7000)
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (!data.ok) throw Error();
+      return data;
+    }
+    byId("sendMessage").onsubmit = async e => {
+      e.preventDefault();
+      const input = byId("message"), text = input.value.trim();
+      if (!text || input.disabled) return;
+      input.disabled = true;
+      try {
+        if (local) {
+          if (!channel) throw Error();
+          const item = {name:username,text};
+          channel.postMessage({kind:"chat",item});
+          addLocalMessage(item);
+        } else await requestRoom("chat",{text});
+        input.value = "";
+        refreshUsers();
+      } catch {
+        notify("Не удалось отправить сообщение.");
+      } finally {
+        input.disabled = false;
+        input.focus();
+      }
+    };
+    function addLocalMessage(item) {
+      localChat.push(item);
+      if (localChat.length>50) localChat.shift();
+      showChat(localChat);
+    }
+
+    function addVideo(id,name,media) {
+      const tile = document.createElement("figure");
+      const video = document.createElement("video");
+      video.autoplay = video.muted = video.playsInline = true;
+      video.srcObject = media;
+      const caption = document.createElement("figcaption");
+      caption.textContent = name;
+      tile.append(video,caption);
+      tile.id = "cam-"+id;
+      videos.append(tile);
+    }
+    function closePeer(id) {
+      const pc = peers.get(id);
+      peers.delete(id);
+      pc?.close();
+      byId("cam-"+id)?.remove();
+    }
+    function stopVideo() {
+      stream?.getTracks().forEach(track => track.stop());
+      stream = null;
+      cameraId = "";
+      for (const id of peers.keys()) closePeer(id);
+      videos.replaceChildren();
+      cameraBtn.textContent = "Включить камеру";
+      refreshUsers();
+    }
+    cameraBtn.onclick = async () => {
+      if (stream) return stopVideo();
+      cameraBtn.disabled = true;
+      try {
+        const media = await navigator.mediaDevices.getUserMedia({video:{width:320,height:240},audio:false});
+        if (byId("videoPanel").hidden) return media.getTracks().forEach(t => t.stop());
+        stream = media;
+        cameraId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+        media.getVideoTracks()[0].onended = stopVideo;
+        addVideo(cameraId,"Вы",media);
+        cameraBtn.textContent = "Выключить камеру";
+        refreshUsers();
+      } catch {
+        notify("Не удалось включить камеру. Проверьте разрешение и подключение HTTPS.");
+      } finally { cameraBtn.disabled = false; }
+    };
+    window.addEventListener("pagehide", () => { if (stream) stopVideo(); });
+
+    // Обмен SDP после сбора локальных ICE-кандидатов.
+    async function connectVideo(person, offer) {
+      const id = person.camera;
+      if (!stream || peers.has(id)) return;
+      const pc = new RTCPeerConnection();
+      peers.set(id,pc);
+      pc.ontrack = e => {
+        if (peers.get(id) === pc) addVideo(id,person.name,e.streams[0]);
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") notify("Видео недоступно. Проверьте сетевое соединение.");
+      };
+      stream.getTracks().forEach(t => pc.addTrack(t,stream));
+      if (offer) await pc.setRemoteDescription(offer);
+      await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer());
+      if (pc.iceGatheringState !== "complete") {
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve,4000);
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState === "complete") { clearTimeout(timer); resolve(); }
+          };
+        });
+      }
+      if (peers.get(id) !== pc) return;
+      const msg = {from:cameraId,to:id,...pc.localDescription.toJSON()};
+      if (local) channel.postMessage({kind:"signal",msg});
+      else await requestRoom("signal",msg);
+    }
+    function syncVideos(people,signals=[]) {
+      if (!stream) return;
+      const others = people.filter(p => p.camera && p.camera !== cameraId);
+      for (const id of peers.keys()) if (!others.some(p => p.camera === id)) closePeer(id);
+      const failed = () => notify("Не удалось установить видеосвязь.");
+      for (const person of others) {
+        const id = person.camera;
+        const msg = signals.find(m => m.from===id && m.to===cameraId);
+        if (cameraId < id) {
+          if (!peers.has(id)) connectVideo(person).catch(failed);
+          else if (msg?.type==="answer" && peers.get(id).signalingState==="have-local-offer") {
+            peers.get(id).setRemoteDescription(msg).catch(failed);
+          }
+        } else if (msg?.type==="offer") connectVideo(person,msg).catch(failed);
+      }
+    }
+    function announce() {
+      const person = {name:username,camera:cameraId};
+      tabs.set(sessionId,{...person,time:Date.now()});
+      channel?.postMessage({kind:"presence",id:sessionId,person});
+    }
+    if (channel) channel.onmessage = ({data}) => {
+      if (!username) return;
+      if (data.kind==="chat") addLocalMessage(data.item);
+      if (data.kind==="presence") {
+        const fresh = !tabs.has(data.id);
+        tabs.set(data.id,{...data.person,time:Date.now()});
+        if (fresh) announce();
+        listUsers([...tabs.values()]);
+        syncVideos(users);
+      }
+      if (data.kind==="signal") syncVideos(users,[data.msg]);
+    };
+
+    async function refreshUsers() {
+      clearTimeout(refreshTimer);
+      const version = ++refreshVersion;
+      try {
+        if (local) {
+          for (const [id,p] of tabs) if (Date.now()-p.time>15000) tabs.delete(id);
+          announce();
+          listUsers([...tabs.values()]);
+          syncVideos(users);
+          byId("status").textContent = "Локально · вкладки браузера";
+          if (!offline) notify("Нет связи с сервером. Доска работает локально.");
+          offline = true;
+          return;
+        }
+        const data = await requestRoom("poll",{camera:cameraId});
+        if (version !== refreshVersion) return;
+        listUsers(data.people);
+        showChat(data.chat);
+        syncVideos(users,data.signals);
+        byId("status").textContent = "";
+        offline = false;
+      } catch {
+        if (version !== refreshVersion) return;
+        listUsers([]);
+        byId("status").textContent = username + " · без подключения";
+        if (!offline) notify("Нет связи с сервером. Можно продолжать рисовать локально.");
+        offline = true;
+      } finally {
+        if (version === refreshVersion) refreshTimer = setTimeout(refreshUsers, local ? 4000 : stream || !chat.hidden ? 1600 : window.sharedBoard ? 3000 : 8000);
+      }
+    }
+
+    byId("toggle").onclick = event => {
+      const open = byId("people").classList.toggle("open");
+      event.currentTarget.setAttribute("aria-expanded", open);
+    };
+    welcome.oncancel = event => event.preventDefault();
+    byId("login").onsubmit = async event => {
+      event.preventDefault();
+      username = byId("username").value.trim();
+      if (!username) return byId("username").focus();
+      if(window.sharedBoard) {
+        const button=byId("login").querySelector("button");
+        if(button.disabled) return;
+        button.disabled=true;
+        try { await window.sharedBoard.join(); }
+        catch(error) {
+          byId("login").querySelector("p").textContent="Не удалось войти. "+error.message;
+          button.disabled=false;
+          return;
+        }
+      }
+      welcome.close();
+      if(!window.sharedBoard) restoreNotebook();
+      refreshUsers();
+    };
+    setTool("pan");
+    welcome.showModal();
+  </script>
+  <script src="shared.js"></script>
+
+  <button id="secretCorner" aria-label="Секретная кнопка"></button>
+  <dialog id="chess" aria-label="Шахматы">
+    <header><strong>Шахматы</strong><button id="freeMode" aria-pressed="false">Без правил</button><button id="exitChess" aria-label="Закрыть шахматы">✕</button></header>
+    <div id="pieceTray" aria-label="Перетащите фигуру для свободной расстановки"></div>
+    <div id="chessBoard"></div>
+    <span id="dragPiece" hidden></span>
+    <div id="promotion" hidden></div>
+    <footer><span id="turnInfo" role="status"></span><button id="clearChess" hidden>Очистить</button><button id="restartChess">Новая партия</button></footer>
+  </dialog>
+  <script>
+  (() => {
+    const get = id => document.getElementById(id);
+    const dialog = get("chess"), board = get("chessBoard"), promotion = get("promotion");
+    const icons = {k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+    const names = {k:"Король",q:"Ферзь",r:"Ладья",b:"Слон",n:"Конь",p:"Пешка"};
+    const side = p => !p ? 0 : p===p.toUpperCase() ? 1 : -1;
+    const square = (x,y) => x>=0 && x<8 && y>=0 && y<8 ? y*8+x : -1;
+    const rank = i => Math.floor(i/8);
+    const label = i => "abcdefgh"[i%8]+(8-rank(i));
+    const straight = [[1,0],[-1,0],[0,1],[0,-1]];
+    const diagonal = [[1,1],[1,-1],[-1,1],[-1,-1]];
+    const knight = diagonal.flatMap(([x,y])=>[[x*2,y],[x,y*2]]);
+    let game, moves, chosen, last, ended, taps=0;
+    const positions = new Map();
+    const tray=get("pieceTray"), mode=get("freeMode"), ghost=get("dragPiece");
+    let free=false, sandbox=null, picked="", drag=null, ignoreClick=false;
+    function switchMode(next) {
+      if(next===free) return;
+      free=next;
+      if(free && !sandbox) sandbox=game.cells.slice();
+      if(free) {regularStatus=get("turnInfo").textContent;pendingPromotion=!promotion.hidden;}
+      picked="";
+      chosen=-1;
+      mode.setAttribute("aria-pressed",free);
+      mode.textContent=free?"Вернуться к партии":"Без правил";
+      get("clearChess").hidden=!free;
+      get("restartChess").hidden=free;
+      promotion.hidden=true;
+      if(free) get("turnInfo").textContent="Свободная расстановка";
+      else {
+        promotion.hidden=!pendingPromotion;
+        get("turnInfo").textContent=regularStatus;
+      }
+      renderChess();
+    }
+    let regularStatus="", pendingPromotion=false;
+    mode.onclick=()=>switchMode(!free);
+    get("clearChess").onclick=()=>{
+      if(confirm("Убрать все фигуры со свободной доски?")) {
+        sandbox.fill("");picked="";chosen=-1;renderChess();
+      }
+    };
+    function placeFree(i) {
+      if(picked) {
+        sandbox[i]=picked==="remove"?"":picked;
+        picked="";
+      } else if(chosen>=0) {
+        if(chosen!==i) {
+          sandbox[i]=sandbox[chosen];
+          sandbox[chosen]="";
+        }
+        chosen=-1;
+      } else if(sandbox[i]) chosen=i;
+      renderChess();
+    }
+    for(const piece of "KQRBNPkqrbnp") {
+      const btn=document.createElement("button");
+      btn.dataset.piece=piece;
+      btn.textContent=icons[piece.toLowerCase()];
+      btn.title=names[piece.toLowerCase()]+(side(piece)===1?" (белые)":" (чёрные)");
+      btn.classList.toggle("white",side(piece)===1);
+      tray.append(btn);
+    }
+    const erase=document.createElement("button");
+    erase.dataset.piece="remove";
+    erase.textContent="×";
+    erase.title="Убрать фигуру";
+    tray.append(erase);
+    tray.onclick=e=>{
+      const piece=e.target.dataset.piece;
+      if(!piece) return;
+      switchMode(true);
+      chosen=-1;
+      picked=picked===piece?"":piece;
+      renderChess();
+    };
+    dialog.addEventListener("click",e=>{
+      if(ignoreClick && e.detail) {
+        ignoreClick=false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },true);
+    dialog.addEventListener("pointerdown",e=>{
+      ignoreClick=false;
+      if(drag || e.button!==0) return;
+      const btn=e.target.closest("#pieceTray button,#chessBoard button");
+      if(!btn) return;
+      const index=Array.prototype.indexOf.call(board.children,btn);
+      const piece=index<0?btn.dataset.piece:(free?sandbox:game.cells)[index];
+      if(!piece || piece==="remove" || (index>=0 && picked)) return;
+      drag={piece,index,x:e.clientX,y:e.clientY,id:e.pointerId};
+      btn.setPointerCapture(e.pointerId);
+    });
+    function dropSquare(e) {
+      const r=board.getBoundingClientRect();
+      return square(Math.floor((e.clientX-r.left)*8/r.width),Math.floor((e.clientY-r.top)*8/r.height));
+    }
+    dialog.addEventListener("pointermove",e=>{
+      if(drag?.id!==e.pointerId) return;
+      if(!drag.active && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5) return;
+      drag.active=true;
+      ghost.hidden=false;
+      ghost.textContent=icons[drag.piece.toLowerCase()];
+      ghost.style.color=side(drag.piece)===1?"white":"#152224";
+      ghost.style.left=e.clientX+"px";
+      ghost.style.top=e.clientY+"px";
+      board.querySelector(".drop")?.classList.remove("drop");
+      board.children[dropSquare(e)]?.classList.add("drop");
+    });
+    function endDrag(e) {
+      if(!drag || (e.pointerId!==undefined && drag.id!==e.pointerId)) return;
+      const {active,piece,index}=drag;
+      drag=null;
+      ghost.hidden=true;
+      board.querySelector(".drop")?.classList.remove("drop");
+      if(!active || e.type!=="pointerup") return;
+      ignoreClick=true;
+      const i=dropSquare(e);
+      if(i<0 || i===index) return;
+      if(index<0) switchMode(true);
+      if(free) {
+        if(index>=0) sandbox[index]="";
+        sandbox[i]=piece;
+        chosen=-1;picked="";
+        renderChess();
+      } else if(!ended && promotion.hidden && side(piece)===game.turn) {
+        chosen=index;
+        choose(i);
+      }
+    }
+    for(const event of ["pointerup","pointercancel","lostpointercapture","close"]) dialog.addEventListener(event,endDrag);
+
+
+    function start() {
+      sandbox=null;
+      game = {cells:[..."rnbqkbnrpppppppp",...Array(32).fill(""),..."PPPPPPPPRNBQKBNR"],
+        turn:1, rights:[0,7,56,63], ep:-1, quiet:0};
+      last=null;
+      positions.clear();
+      beginTurn();
+    }
+
+    // При проверке шаха пешки атакуют по диагонали, а рокировка не учитывается.
+    function candidates(state,from,attacks=false) {
+      const {cells,rights,ep} = state;
+      const piece=cells[from].toLowerCase(), color=side(cells[from]);
+      const x=from%8,y=rank(from),result=[];
+      function add(to,extra={}) {
+        if (to>=0 && (attacks || side(cells[to])!==color))
+          result.push({from,to,...extra});
+      }
+      if (piece==="p") {
+        const one=square(x,y-color);
+        if (!attacks && one>=0 && !cells[one]) {
+          add(one);
+          if (y===(color===1?6:1) && !cells[one-8*color]) add(one-8*color);
+        }
+        for (const dx of [-1,1]) {
+          const to=square(x+dx,y-color);
+          if (attacks || side(cells[to])===-color) add(to);
+          else if (to===ep && ep>=0) add(to,{capture:to+8*color});
+        }
+        return result;
+      }
+      const directions=piece==="n"?knight:piece==="b"?diagonal:piece==="r"?straight:[...straight,...diagonal];
+      for (const [dx,dy] of directions) {
+        for (let n=1;n<8;n++) {
+          const to=square(x+n*dx,y+n*dy);
+          if (to<0) break;
+          add(to);
+          if (cells[to] || piece==="k" || piece==="n") break;
+        }
+      }
+      if (!attacks && piece==="k" && from===(color===1?60:4) && !inCheck(state,color)) {
+        for (const d of [-1,1]) {
+          const rook=from+(d===1?3:-4);
+          if (!rights.includes(rook) || cells[from+d] || cells[from+2*d] || (d<0 && cells[from-3])) continue;
+          if (!inCheck(play(state,{from,to:from+d}),color)) add(from+2*d,{rook});
+        }
+      }
+      return result;
+    }
+
+    function inCheck(state,color) {
+      const king=state.cells.indexOf(color===1?"K":"k");
+      return state.cells.some((p,i)=>side(p)===-color && candidates(state,i,true).some(m=>m.to===king));
+    }
+
+    function play(state,move,promote="q") {
+      const {from,to,rook,capture}=move;
+      const cells=state.cells.slice(), p=cells[from], pawn=p.toLowerCase()==="p";
+      const quiet=pawn || cells[to]?0:state.quiet+1;
+      cells[from]="";
+      cells[to]=pawn && (to<8 || to>=56) ? (state.turn===1?promote.toUpperCase():promote) : p;
+      if (capture!==undefined) cells[capture]="";
+      if (rook!==undefined) {
+        cells[(from+to)/2]=cells[rook];
+        cells[rook]="";
+      }
+      const rights=state.rights.filter(r=>r!==from && r!==to &&
+        !(p.toLowerCase()==="k" && rank(r)===rank(from)));
+      return {cells,rights,turn:-state.turn,quiet,ep:pawn && Math.abs(from-to)===16?(from+to)/2:-1};
+    }
+
+    function beginTurn() {
+      chosen=-1;
+      promotion.hidden=true;
+      moves=[];
+      game.cells.forEach((p,i)=>{
+        if (side(p)!==game.turn) return;
+        for (const m of candidates(game,i))
+          if (!inCheck(play(game,m),game.turn)) moves.push(m);
+      });
+      const check=inCheck(game,game.turn);
+      const key=JSON.stringify([game.cells,game.turn,game.rights,moves.some(m=>m.capture!==undefined)?game.ep:-1]);
+      const times=(positions.get(key)||0)+1;
+      positions.set(key,times);
+      const material=game.cells.filter(p=>p && p.toLowerCase()!=="k");
+      const bare=!material.length || (material.length===1 && /[bn]/i.test(material[0]));
+      ended=!moves.length || bare || times>=3 || game.quiet>=100;
+      const turn=game.turn===1?"Ход белых":"Ход чёрных";
+      get("turnInfo").textContent=!moves.length ?
+        (check ? (game.turn===1?"Мат. Чёрные победили":"Мат. Белые победили") : "Пат. Ничья") :
+        ended?"Ничья":turn+(check?" · Шах":"");
+      renderChess();
+    }
+
+    function finish(move,piece) {
+      game=play(game,move,piece);
+      last=move;
+      beginTurn();
+    }
+    function choose(i) {
+      if(free) return placeFree(i);
+      if (ended || !promotion.hidden) return;
+      const move=moves.find(m=>m.from===chosen && m.to===i);
+      if (!move) {
+        chosen=i!==chosen && side(game.cells[i])===game.turn ? i : -1;
+        renderChess();
+        return;
+      }
+      if (game.cells[chosen].toLowerCase()==="p" && (i<8 || i>=56)) {
+        promotion.replaceChildren("Заменить пешку на ");
+        for (const p of "qrbn") {
+          const btn=document.createElement("button");
+          btn.textContent=icons[p];
+          btn.title=names[p];
+          btn.onclick=()=>finish(move,p);
+          promotion.append(btn);
+        }
+        promotion.hidden=false;
+      } else finish(move);
+    }
+
+    function renderChess() {
+      const check=!free && inCheck(game,game.turn);
+      for(const item of tray.children) item.setAttribute("aria-pressed",item.dataset.piece===picked);
+      (free?sandbox:game.cells).forEach((p,i)=>{
+        const btn=board.children[i], type=p.toLowerCase();
+        btn.textContent=icons[type] || "";
+        btn.setAttribute("aria-label",label(i)+(p?" "+names[type]+(side(p)===1?" (белые)":" (чёрные)"):""));
+        btn.className="";
+        btn.classList.toggle("dark",(rank(i)+i%8)%2===1);
+        btn.classList.toggle("white",side(p)===1);
+        btn.classList.toggle("chosen",i===chosen);
+        btn.classList.toggle("last",!free && (last?.from===i || last?.to===i));
+        btn.classList.toggle("target",!free && moves.some(m=>m.from===chosen && m.to===i));
+        btn.classList.toggle("check",check && type==="k" && side(p)===game.turn);
+      });
+    }
+    for (let i=0;i<64;i++) {
+      const btn=document.createElement("button");
+      btn.onclick=()=>choose(i);
+      board.append(btn);
+    }
+    get("secretCorner").onclick=()=>{
+      if (++taps<4) return;
+      taps=0;
+      if (!game) start();
+      dialog.showModal();
+    };
+    get("exitChess").onclick=()=>dialog.close();
+    get("restartChess").onclick=()=>{
+      if (ended || !last || confirm("Начать новую партию? Текущая партия завершится.")) start();
+    };
+  })();
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
