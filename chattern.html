@@ -238,7 +238,11 @@
     #users li, #status:not(:empty) { font-size:14px; padding:9px; }
     #people button { padding:9px 6px; background:#16181c; color:white; font-size:13px; font-weight:600; }
     #people button:hover, #people button[aria-expanded=true] { background:#10788d; }
-    #people #more, #cameraBtn { width:100%; }
+    #people #more, #videoPanel button { width:100%; }
+    #videoPanel button { margin-top:4px; }
+    #people #videoPanel button[aria-pressed=true] { background:#10788d; }
+    #people #leaveCall { background:#ad3344; }
+    #videos video[hidden] { display:none; }
     #people #more { margin-bottom:8px; }
     .roomButtons { display:flex; gap:5px; }
     .roomButtons button { flex:1; }
@@ -579,12 +583,15 @@
     <ul id="users"></ul>
     <button id="more" hidden>Смотреть ещё</button>
     <div class="roomButtons">
-      <button id="videoBtn" aria-controls="videoPanel" aria-expanded="false">▷ Видео</button>
+      <button id="videoBtn" aria-controls="videoPanel" aria-expanded="false">Звонок</button>
       <button id="chatBtn" aria-controls="chat" aria-expanded="false">Чат</button>
     </div>
     <section id="videoPanel" hidden>
-      <small>Видео без звука видят все участники комнаты с включённой камерой.</small>
-      <button id="cameraBtn">Включить камеру</button>
+      <small>Общий звонок для всех в комнате. Микрофон и камера включаются отдельно.</small>
+      <button id="listenBtn">Только слушать</button>
+      <button id="micBtn" aria-pressed="false">Включить микрофон</button>
+      <button id="cameraBtn" aria-pressed="false">Включить камеру</button>
+      <button id="leaveCall" hidden>Завершить для меня</button>
       <div id="videos"></div>
     </section>
     <section id="chat" hidden>
@@ -2515,7 +2522,7 @@
       const panel = byId("videoPanel");
       panel.hidden = !panel.hidden;
       videoBtn.setAttribute("aria-expanded", !panel.hidden);
-      if (panel.hidden && stream) stopVideo();
+      if (panel.hidden) stopVideo();
     };
 
     function showChat(items) {
@@ -2574,13 +2581,34 @@
     function addVideo(id,name,media) {
       const tile = document.createElement("figure");
       const video = document.createElement("video");
-      video.autoplay = video.muted = video.playsInline = true;
+      video.autoplay = video.playsInline = true;
+      video.muted = true;
+      video.hidden = !media.getVideoTracks().some(t=>!t.muted);
       video.srcObject = media;
       const caption = document.createElement("figcaption");
       caption.textContent = name;
       tile.append(video,caption);
       tile.id = "cam-"+id;
       videos.append(tile);
+      if(id!==cameraId) {
+        const audio=document.createElement("audio");
+        audio.autoplay=true;
+        tile.append(audio);
+        const play=document.createElement("button");
+        play.textContent="Воспроизвести звук";
+        play.hidden=true;
+        play.onclick=()=>audio.play().catch(()=>notify("Браузер заблокировал звук."));
+        audio.onplaying=()=>play.hidden=true;
+        tile.append(play);
+        const attachAudio=()=>{
+          audio.srcObject=new MediaStream(media.getAudioTracks());
+          audio.play().catch(()=>play.hidden=false);
+        };
+        if(media.getAudioTracks().length) attachAudio();
+        else media.onaddtrack=attachAudio;
+        video.attachAudio=attachAudio;
+      }
+      return video;
     }
     function closePeer(id) {
       const pc = peers.get(id);
@@ -2588,47 +2616,104 @@
       pc?.close();
       byId("cam-"+id)?.remove();
     }
+    let callVersion=0;
+    const micBtn=byId("micBtn"), listenBtn=byId("listenBtn"), leaveCall=byId("leaveCall");
+    function updateCall() {
+      const mic=!!stream?.getAudioTracks().length, cam=!!stream?.getVideoTracks().length;
+      micBtn.textContent=mic?"Выключить микрофон":"Включить микрофон";
+      cameraBtn.textContent=cam?"Выключить камеру":"Включить камеру";
+      micBtn.setAttribute("aria-pressed",mic);
+      cameraBtn.setAttribute("aria-pressed",cam);
+      listenBtn.hidden=!!stream;
+      leaveCall.hidden=!stream;
+      videoBtn.textContent=mic?"● Микрофон":cam?"● Камера":stream?"В звонке":"Звонок";
+      const preview=byId("cam-"+cameraId)?.querySelector("video");
+      if(preview) preview.hidden=!cam;
+    }
+    function startCall() {
+      if(stream) return;
+      stream=new MediaStream();
+      cameraId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      addVideo(cameraId,"Вы",stream);
+      updateCall();
+      refreshUsers();
+    }
+    listenBtn.onclick=startCall;
+    leaveCall.onclick=stopVideo;
     function stopVideo() {
+      callVersion++;
+      if(!stream) return;
       stream?.getTracks().forEach(track => track.stop());
       stream = null;
       cameraId = "";
       for (const id of peers.keys()) closePeer(id);
       videos.replaceChildren();
-      cameraBtn.textContent = "Включить камеру";
+      updateCall();
       refreshUsers();
     }
-    cameraBtn.onclick = async () => {
-      if (stream) return stopVideo();
-      cameraBtn.disabled = true;
+    function setDevice(kind,track) {
+      const old=stream.getTracks().find(t=>t.kind===kind);
+      if(old) { old.stop(); stream.removeTrack(old); }
+      if(track) {
+        stream.addTrack(track);
+        track.onended=()=>{if(stream?.getTracks().includes(track)) setDevice(kind,null);};
+      }
+      for(const pc of peers.values()) {
+        pc.getTransceivers().find(t=>t.receiver.track.kind===kind)?.sender.replaceTrack(track)
+          .catch(()=>notify("Перезайдите в звонок для смены устройства."));
+      }
+      updateCall();
+    }
+    async function toggleDevice(kind,button) {
+      if(stream?.getTracks().some(t=>t.kind===kind)) return setDevice(kind,null);
+      const version=callVersion;
+      button.disabled=true;
       try {
-        const media = await navigator.mediaDevices.getUserMedia({video:{width:320,height:240},audio:false});
-        if (byId("videoPanel").hidden) return media.getTracks().forEach(t => t.stop());
-        stream = media;
-        cameraId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-        media.getVideoTracks()[0].onended = stopVideo;
-        addVideo(cameraId,"Вы",media);
-        cameraBtn.textContent = "Выключить камеру";
-        refreshUsers();
+        const media=await navigator.mediaDevices.getUserMedia(kind==="audio"
+          ? {audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}
+          : {video:{width:320,height:240}});
+        if(version!==callVersion || byId("videoPanel").hidden) return media.getTracks().forEach(t=>t.stop());
+        startCall();
+        setDevice(kind,media.getTracks()[0]);
       } catch {
-        notify("Не удалось включить камеру. Проверьте разрешение и подключение HTTPS.");
-      } finally { cameraBtn.disabled = false; }
-    };
-    window.addEventListener("pagehide", () => { if (stream) stopVideo(); });
+        notify("Не удалось включить "+(kind==="audio"?"микрофон":"камеру")+". Проверьте разрешения и HTTPS.");
+      } finally { button.disabled=false; }
+    }
+    micBtn.onclick=()=>toggleDevice("audio",micBtn);
+    cameraBtn.onclick=()=>toggleDevice("video",cameraBtn);
+    window.addEventListener("pagehide",stopVideo);
 
     // Обмен SDP после сбора локальных ICE-кандидатов.
     async function connectVideo(person, offer) {
       const id = person.camera;
       if (!stream || peers.has(id)) return;
-      const pc = new RTCPeerConnection();
+      const pc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
       peers.set(id,pc);
-      pc.ontrack = e => {
-        if (peers.get(id) === pc) addVideo(id,person.name,e.streams[0]);
+      const remote=new MediaStream();
+      let player;
+      pc.ontrack = ({track}) => {
+        if (peers.get(id)!==pc) return;
+        remote.addTrack(track);
+        if(!player) player=addVideo(id,person.name,remote);
+        else if(track.kind==="audio") player.attachAudio();
+        if(track.kind==="video") {
+          track.onmute=()=>player.hidden=true;
+          track.onunmute=()=>player.hidden=false;
+          player.hidden=track.muted;
+        }
       };
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed") notify("Видео недоступно. Проверьте сетевое соединение.");
+        if (pc.connectionState === "failed") notify("Звонок недоступен. Проверьте сеть и перезайдите в звонок.");
       };
-      stream.getTracks().forEach(t => pc.addTrack(t,stream));
       if (offer) await pc.setRemoteDescription(offer);
+      if(peers.get(id)!==pc) return;
+      for(const kind of ["audio","video"]) {
+        const tr=pc.getTransceivers().find(t=>t.receiver.track.kind===kind) || pc.addTransceiver(kind);
+        tr.direction="sendrecv";
+        const track=stream.getTracks().find(t=>t.kind===kind);
+        if(track) await tr.sender.replaceTrack(track);
+        if(peers.get(id)!==pc) return;
+      }
       await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer());
       if (pc.iceGatheringState !== "complete") {
         await new Promise(resolve => {
@@ -2647,7 +2732,7 @@
       if (!stream) return;
       const others = people.filter(p => p.camera && p.camera !== cameraId);
       for (const id of peers.keys()) if (!others.some(p => p.camera === id)) closePeer(id);
-      const failed = () => notify("Не удалось установить видеосвязь.");
+      const failed = () => notify("Не удалось установить связь. Перезайдите в звонок.");
       for (const person of others) {
         const id = person.camera;
         const msg = signals.find(m => m.from===id && m.to===cameraId);
@@ -2684,7 +2769,7 @@
       select:"Выбор объектов",pan:"Перемещение",pen:"Ручка",line:"Линия",
       eraser:"Ластик",polygon:"Многоугольник",text:"Текст",table:"Таблица",
       shapes:"Фигуры",section:"Сечения",trash:"Очистка доски",paste:"Вставка картинок",
-      chatBtn:"Чат",videoBtn:"Видео",secretCorner:"Шахматы",settingsBtn:"Настройки"
+      chatBtn:"Чат",videoBtn:"Звонок",secretCorner:"Шахматы",settingsBtn:"Настройки"
     };
     const checks=new Map();
     for(const [key,title] of Object.entries(features)) {
