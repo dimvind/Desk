@@ -107,6 +107,7 @@
     }
 
     #ink {
+      position: relative;
       display: block;
       width: 1px;
       height: 1px;
@@ -240,6 +241,11 @@
     #people button:hover, #people button[aria-expanded=true] { background:#10788d; }
     #people #more, #videoPanel button { width:100%; }
     #videoPanel button { margin-top:4px; }
+    .callDevices { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+    .callDevices button { display:grid; place-items:center; min-height:44px; }
+    .callDevices svg { pointer-events:none; }
+    .callDevices [aria-pressed=true] .slash { display:none; }
+    .callDevices button:disabled { opacity:.55; cursor:wait; }
     #people #videoPanel button[aria-pressed=true] { background:#10788d; }
     #people #leaveCall { background:#ad3344; }
     #videos video[hidden] { display:none; }
@@ -521,6 +527,7 @@
     </div>
     <div id="eraserPanel" class="toolStrip" hidden>
       <strong>Ластик</strong>
+      <label><input id="eraseImages" type="checkbox"> Стирать и картинки</label>
       <input type="range" min="2" max="48" value="12" id="eraserSize" aria-label="Радиус ластика">
       <output for="eraserSize" id="eraserValue">12 px</output>
     </div>
@@ -589,8 +596,22 @@
     <section id="videoPanel" hidden>
       <small>Общий звонок для всех в комнате. Микрофон и камера включаются отдельно.</small>
       <button id="listenBtn">Только слушать</button>
-      <button id="micBtn" aria-pressed="false">Включить микрофон</button>
-      <button id="cameraBtn" aria-pressed="false">Включить камеру</button>
+      <div class="callDevices">
+        <button id="micBtn" aria-pressed="false" aria-label="Микрофон" title="Включить микрофон">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="13" rx="3"/>
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/>
+            <path class="slash" d="M2 2l20 20" stroke="#ff8791" stroke-width="2.6"/>
+          </svg>
+        </button>
+        <button id="cameraBtn" aria-pressed="false" aria-label="Камера" title="Включить камеру">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="5" width="13" height="14" rx="3"/>
+            <path d="M15 10l7-4v12l-7-4"/>
+            <path class="slash" d="M2 2l20 20" stroke="#ff8791" stroke-width="2.6"/>
+          </svg>
+        </button>
+      </div>
       <button id="leaveCall" hidden>Завершить для меня</button>
       <div id="videos"></div>
     </section>
@@ -1388,7 +1409,7 @@
         }
       }
 
-      // Удаление вставленных картинок
+      if (!byId("eraseImages").checked) return;
 
       for (let i = pastedImages.length - 1; i >= 0; i--) {
         const image = pastedImages[i];
@@ -1915,6 +1936,15 @@
     }
 
     document.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code==="KeyZ") {
+        if (e.target.isContentEditable || e.target.matches?.("input:not([type=range]):not([type=checkbox]),textarea,select") || document.querySelector("dialog[open]")) return;
+        e.preventDefault();
+        if (gesture || editing || !username) return;
+        if (tool==="polygon" && vertices.length) { vertices.pop(); previewPolygon(); return; }
+        if (tool==="section" && marks.length) { field("undoPoint").click(); return; }
+        undoBoard();
+        return;
+      }
       if (document.querySelector("dialog[open]") || e.target.matches?.("input,textarea")) return;
       if (e.key === "Delete" && !gesture && selected.length) removeObjects(selected);
       if (e.key !== "Escape" || gesture || document.querySelector(":popover-open")) return;
@@ -2270,7 +2300,7 @@
     byId("trash").onclick = () => {
       if (gesture) return;
       const count = strokes.length + pastedImages.length;
-      byId("clearInfo").textContent = "Будут удалены все рисунки, надписи и изображения со всех страниц вашей доски. Всего объектов: " + count + ". Отменить удаление нельзя.";
+      byId("clearInfo").textContent = "Будут удалены все рисунки, надписи и изображения со всех страниц вашей доски. Всего объектов: " + count + ". Для отмены нажмите Ctrl+Z до перезагрузки страницы.";
       byId("confirmClear").disabled = !count && !vertices.length;
       byId("confirmClear").onclick = () => {
         removeObjects([...strokes,...pastedImages]);
@@ -2358,8 +2388,69 @@
       };
     }
 
+    // В историю попадают только локальные изменения, по одной записи на действие.
+    const undoSteps=[];
+    let historyBase=new Map(), historySerial=0;
+    function boardState() {
+      const state=new Map(), data=notebookData();
+      function record(obj,value,index) {
+        obj.syncId ||= sessionId+"-0-"+(++historySerial);
+        const {url,...props}=value;
+        props.rotation ||= 0;
+        state.set(obj.syncId,{index,url,json:JSON.stringify(props)});
+      }
+      strokes.forEach((obj,i)=>record(obj,data.lines[i],i));
+      pastedImages.forEach((obj,i)=>record(obj,data.images[i],i));
+      return state;
+    }
+    function sameValue(a,b) {
+      return a?.json===b?.json && a?.url===b?.url;
+    }
+    function rememberChanges() {
+      const next=boardState(), step=[];
+      for(const id of new Set([...historyBase.keys(),...next.keys()])) {
+        const before=historyBase.get(id), after=next.get(id);
+        if(!sameValue(before,after)) step.push({id,before,after});
+      }
+      historyBase=next;
+      if(!step.length) return;
+      undoSteps.push(step);
+      if(undoSteps.length>50) undoSteps.shift();
+    }
+    function undoBoard() {
+      const step=undoSteps.pop();
+      if(!step) return notify("Нет действий для отмены.");
+      const current=boardState();
+      const changes=step.filter(c=>sameValue(current.get(c.id),c.after));
+      if(changes.length!==step.length) notify("Объекты, изменённые другими участниками, пропущены.");
+      if(!changes.length) return;
+      if(tool==="section") setTool("select");
+      selected=[];
+      field("selectedTools").hidden=true;
+      byId("selectionBar").hidden=true;
+      overlay.replaceChildren();
+      const ids=new Set(changes.map(c=>c.id));
+      for(const list of [strokes,pastedImages]) {
+        for(let i=list.length-1;i>=0;i--) {
+          if(ids.has(list[i].syncId)) list.splice(i,1)[0].element.remove();
+        }
+      }
+      for(const {id,before} of changes.filter(c=>c.before).sort((a,b)=>a.before.index-b.before.index)) {
+        const value=JSON.parse(before.json);
+        const list=before.url?pastedImages:strokes;
+        restoreObjects(before.url?{lines:[],images:[{...value,url:before.url}]}:{lines:[value],images:[]});
+        const obj=list.pop();
+        obj.syncId=id;
+        const next=list[before.index];
+        if(next) next.element.before(obj.element);
+        list.splice(before.index,0,obj);
+      }
+      historyBase=boardState();
+      saveNotebook();
+    }
     let pendingSave=0;
     function saveNotebook() {
+      rememberChanges();
       if(!pendingSave) byId("saved").textContent="Сохранение…";
       clearTimeout(pendingSave);
       pendingSave=setTimeout(flushSave,250);
@@ -2388,6 +2479,7 @@
         if (!data) return;
         if (data.frame) applyFrame(data.frame.color,data.frame.size,data.frame.grid);
         restoreObjects(data);
+        historyBase=boardState();
       } catch {
         notify("Не удалось открыть сохранённую доску.");
       }
@@ -2620,8 +2712,8 @@
     const micBtn=byId("micBtn"), listenBtn=byId("listenBtn"), leaveCall=byId("leaveCall");
     function updateCall() {
       const mic=!!stream?.getAudioTracks().length, cam=!!stream?.getVideoTracks().length;
-      micBtn.textContent=mic?"Выключить микрофон":"Включить микрофон";
-      cameraBtn.textContent=cam?"Выключить камеру":"Включить камеру";
+      micBtn.title=mic?"Выключить микрофон":"Включить микрофон";
+      cameraBtn.title=cam?"Выключить камеру":"Включить камеру";
       micBtn.setAttribute("aria-pressed",mic);
       cameraBtn.setAttribute("aria-pressed",cam);
       listenBtn.hidden=!!stream;

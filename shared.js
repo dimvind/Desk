@@ -137,6 +137,7 @@ window.sharedBoard = (() => {
     if(data.changes.length) {
       // Для сравнения используем формат клиента, в том числе значения по умолчанию.
       const normalized=snapshot();
+      historyBase=boardState();
       for(const {id,value} of data.changes) {
         if(value && normalized.has(id) && !skipped.has(id))
           known.set(id,normalized.get(id));
