@@ -1,5 +1,4 @@
-
-
+﻿
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -358,6 +357,58 @@
     .night #world [stroke="#31878a"] { stroke:#65c6ca; }
     .night #world [stroke="#8967a1"] { stroke:#c99fe6; }
     .night #swatches button[aria-pressed=true] { outline-color:white; }
+    #roleBar {
+      position:fixed; top:16px; right:calc(var(--rail) + 10px); z-index:13;
+      display:flex; gap:8px; max-width:calc(100vw - var(--rail) - 78px);
+    }
+    #roleBtn,#classBtn {
+      height:42px; padding:0 15px; border-radius:21px; background:white;
+      color:#116b7c; font:600 14px system-ui; box-shadow:0 3px 14px #13233430;
+      white-space:nowrap;
+    }
+    #roleBtn { overflow:hidden; text-overflow:ellipsis; }
+    #classBtn { display:flex; align-items:center; gap:8px; flex:none; }
+    #classBtn:hover { background:#e6f5f8; }
+    .night #classBtn { background:#253044; color:white; }
+    @media(max-width:980px) {
+      #classBtn span { display:none; }
+      #classBtn { width:42px; padding:0; justify-content:center; }
+    }
+    #roleBtn::after { content:" ▾"; }
+    #roleBtn:has(+ #roleMenu:popover-open)::after { content:" ▴"; }
+    #roleMenu {
+      position:fixed; inset:64px calc(var(--rail) + 10px) auto auto; margin:0;
+      padding:6px; border:1px solid #829ba633; border-radius:15px;
+      background:white; color:#273542; box-shadow:0 6px 24px #13233430;
+    }
+    #roleMenu button { display:block; width:100%; text-align:left; padding:11px 14px; }
+    #roleMenu button::before { content:""; display:inline-block; width:22px; }
+    #roleMenu button[aria-pressed=true]::before { content:"✓"; }
+    #roleMenu button:hover,#roleMenu button[aria-pressed=true] { background:#e6f5f8; color:#116b7c; }
+    .night #roleMenu { background:#253044; color:white; }
+    #roleDialog .localWarning { padding:12px; border-radius:10px; background:#fff1cf; color:#724606; }
+    #roleBtn.teacher,.night #roleBtn { background:#126f82; color:white; }
+    body { --roleSpace:115px; }
+    body:has(#roleBtn.teacher) { --roleSpace:420px; }
+    @media(max-width:980px) {
+      body:has(#roleBtn.teacher) { --roleSpace:265px; }
+    }
+    .toolStrip { max-width:calc(100vw - var(--rail) - 84px - var(--roleSpace)); }
+    @media(max-width:760px) {
+      #roleBar,#roleMenu { right:58px; }
+      #roleBar { max-width:calc(100vw - 124px); }
+      .toolStrip { top:67px; max-width:calc(100vw - 90px); }
+      body:has(#people.open) #roleBar { visibility:hidden; }
+    }
+    #locks { display:grid; grid-template-columns:1fr 1fr; gap:5px 10px; margin:12px 0 18px; }
+    #locks label { display:flex; align-items:center; gap:8px; padding:5px 0; cursor:pointer; }
+    #locks input { width:17px; height:17px; margin:0; accent-color:#16889f; }
+    #lessonForm { max-height:72dvh; overflow:auto; }
+    #lessonForm[hidden],#accessForm[hidden] { display:none; }
+    #roleDialog input { border:1px solid #b9c9cf; }
+    #roleDialog p[role=alert]:empty { display:none; }
+    #roleDialog p[role=alert] { color:#ce493d; }
+    button.locked { opacity:.35; cursor:not-allowed; }
   </style>
 </head>
 
@@ -534,6 +585,39 @@
     <p id="saved">Хранение на устройстве</p>
   </aside>
   <button id="toggle" aria-controls="people" aria-expanded="false" aria-label="Пользователи онлайн"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M17 5a4 4 0 0 1 0 7M19 15q3 1 3 6"/></svg></button>
+  <div id="roleBar">
+    <button id="classBtn" hidden aria-label="Управление классом" title="Управление классом" aria-haspopup="dialog" aria-controls="roleDialog">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+      <span>Управление классом</span>
+    </button>
+    <button id="roleBtn" popovertarget="roleMenu">Ученик</button>
+    <div id="roleMenu" popover role="group" aria-label="Выберите статус">
+      <button id="studentRole" aria-pressed="true">Ученик</button>
+      <button id="teacherRole" aria-pressed="false">Филипп Михайлович</button>
+    </div>
+  </div>
+  <dialog id="roleDialog" aria-label="Статус и управление классом">
+    <form id="accessForm">
+      <h1>Филипп Михайлович</h1>
+      <p class="localWarning" id="localWarning" hidden>Вы входите локально. Ограничения и переходы по страницам действуют только во вкладках этого браузера. Ученики на других устройствах их не получат.</p>
+      <label for="rolePassword">Пароль для доступа к управлению классом</label>
+      <input id="rolePassword" type="password" inputmode="numeric" autocomplete="off" required autofocus>
+      <p role="alert"></p>
+      <div class="actions"><button type="button" class="cancel">Отмена</button><button>Войти</button></div>
+    </form>
+    <form id="lessonForm" hidden>
+      <h1>Управление классом</h1>
+      <p id="lessonScope"></p>
+      <strong>Заблокировать для учеников</strong>
+      <div id="locks"></div>
+      <label for="destination">Перевести учеников на страницу</label>
+      <input id="destination" placeholder="Например, 12:1" pattern="-?[0-9]{1,5}:-?[0-9]{1,5}" title="Координаты страницы, например 12:1">
+      <p>Оставьте поле пустым, чтобы изменить только ограничения.</p>
+      <p role="alert"></p>
+      <button>Применить для всех</button>
+      <div class="actions"><button type="button" class="cancel">Закрыть</button><button type="button" class="cancel" id="leaveRole">Стать учеником</button></div>
+    </form>
+  </dialog>
   <dialog id="welcome" aria-labelledby="heading">
     <form id="login">
       <h1 id="heading">DeskFilipp</h1>
@@ -775,6 +859,7 @@
 
     function setTool(nextTool) {
       if (gesture) return;
+      if (blocked(nextTool)) nextTool="pan";
 
       if (tool !== nextTool) {
         byId("selectionBar").hidden = true;
@@ -961,6 +1046,7 @@
       finishWriting();
       const target=strokes.findLast(s=>s.type!=="axes" && blockPoint(s,p));
       const table=target?.type==="table";
+      if (table && blocked("table")) return;
       const m=target?blockMatrix(target):new DOMMatrix().translate(p.x,p.y);
       let cell=0,cw=0,ch=0;
       if(table){
@@ -1298,6 +1384,7 @@
     // ВСТАВКА КАРТИНОК ЧЕРЕЗ CTRL+V
 
     document.addEventListener("paste", e => {
+      if(blocked("paste")) return;
       const items = Array.from(e.clipboardData?.items || []);
 
       if (!username || e.target.matches?.("input,textarea") || document.querySelector("dialog[open]")) return;
@@ -1507,6 +1594,7 @@
       field("clearCut").hidden=!cutTarget?.section;
     }
     function startCut(s) {
+      if(blocked("section")) return;
       setTool("section");
       cutTarget=s || null;
       if(s?.section) field("sectionColor").value=s.section.color;
@@ -1827,6 +1915,10 @@
       viewport.setPointerCapture(e.pointerId);
 
       const action = e.button === 1 ? "pan" : tool;
+      if(blocked(action)) {
+        viewport.releasePointerCapture(e.pointerId);
+        return;
+      }
       const point = getWorldPoint(e);
 
       if(action==="section") {
@@ -1989,6 +2081,7 @@
       if (gesture.action !== "pan" && (gesture.action !== "select" || gesture.moving)) saveNotebook();
       gesture = null;
       viewport.classList.remove("grabbing");
+      if (pendingLesson) enforceLesson();
 
       if (viewport.hasPointerCapture(e.pointerId)) {
         viewport.releasePointerCapture(e.pointerId);
@@ -2020,6 +2113,7 @@
 
     viewport.addEventListener("wheel", e => {
       e.preventDefault();
+      if(blocked("pan")) return;
 
       const unit = e.deltaMode === 1
         ? 16
@@ -2507,11 +2601,162 @@
       if (data.kind==="signal") syncVideos(users,[data.msg]);
     };
 
+    const roleBtn=byId("roleBtn"), roleDialog=byId("roleDialog");
+    const accessForm=byId("accessForm"), lessonForm=byId("lessonForm");
+    const features={
+      select:"Выбор объектов",pan:"Перемещение",pen:"Ручка",line:"Линия",
+      eraser:"Ластик",polygon:"Многоугольник",text:"Текст",table:"Таблица",
+      shapes:"Фигуры",section:"Сечения",trash:"Очистка доски",paste:"Вставка картинок",
+      chatBtn:"Чат",videoBtn:"Видео",secretCorner:"Шахматы",settingsBtn:"Настройки"
+    };
+    const checks=new Map();
+    for(const [key,title] of Object.entries(features)) {
+      const label=document.createElement("label"), box=document.createElement("input");
+      box.type="checkbox";
+      checks.set(key,box);
+      label.append(box,title);
+      byId("locks").append(label);
+    }
+    let teacherPassword="", lesson={}, lastJump="", pendingLesson=false;
+    const lessonKey="chattern.lesson.v1";
+    let localAccess=false, connectedOnce=false;
+    const localLesson=()=>local || (!window.sharedBoard && !connectedOnce && offline);
+    function blocked(key) {
+      if(teacherPassword) return false;
+      return lesson.locks?.includes(shapes.has(key)?"shapes":key) || false;
+    }
+    function enforceLesson() {
+      pendingLesson=!!gesture;
+      if(gesture) return;
+      if(blocked("videoBtn") && !byId("videoPanel").hidden) videoBtn.click();
+      byId("resetBtn").disabled=blocked("pan");
+      byId("resetBtn").classList.toggle("locked",blocked("pan"));
+      for(const button of [...toolButtons,shapeToggle,byId("startCut"),byId("selectedCut"),
+        ...["trash","settingsBtn","chatBtn","videoBtn","secretCorner"].map(byId)]) {
+        const key=button.dataset.tool || (button===shapeToggle?"shapes":
+          button.id.endsWith("Cut")?"section":button.id);
+        button.disabled=blocked(key);
+        button.classList.toggle("locked",button.disabled);
+      }
+      if(blocked("shapes") && shapeList.matches(":popover-open")) shapeList.hidePopover();
+      if(blocked("chatBtn")) {
+        chat.hidden=true;
+        byId("chatBtn").setAttribute("aria-expanded","false");
+      }
+      for(const [key,id] of [["trash","clearDialog"],["settingsBtn","settings"],["secretCorner","chess"]])
+        if(blocked(key)) byId(id).close();
+      if(editing && blocked(editing.table?"table":"text")) finishWriting();
+      if(blocked(tool)) setTool("pan");
+      if(!teacherPassword && lesson.jump && lesson.jump!==lastJump) {
+        lastJump=lesson.jump;
+        finishWriting();
+        const [x,y]=lesson.page.split(":").map(Number);
+        camera.x=viewport.clientWidth/2-(x-.5)*PAGE_W*camera.scale;
+        camera.y=viewport.clientHeight/2-(y-.5)*PAGE_H*camera.scale;
+        render();
+        notify("Класс перешёл на страницу "+lesson.page);
+      }
+    }
+    function receiveLesson(raw) {
+      if(!raw || raw===JSON.stringify(lesson)) return;
+      const next=JSON.parse(raw);
+      if(!next || !Array.isArray(next.locks) || (next.jump && !/^-?\d{1,5}:-?\d{1,5}$/.test(next.page))) return;
+      lesson=next;
+      enforceLesson();
+    }
+    async function teacherRequest(password,update) {
+      const fields={text:password};
+      if(update) fields.lesson=JSON.stringify(update);
+      if(!localAccess) return requestRoom("teacher",fields);
+      const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(password));
+      const hash=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+      if(hash!=="cf23dc33d6aba13592a72190564ed18b2c0dae295f681ee0fddc4862f01225cf") return {authorized:false};
+      if(update) localStorage.setItem(lessonKey,fields.lesson);
+      return {authorized:true,lesson:localStorage.getItem(lessonKey)};
+    }
+    window.addEventListener("storage",e=>{
+      if(localLesson() && e.key===lessonKey && !welcome.open) receiveLesson(e.newValue);
+    });
+    function updateRoleButton() {
+      byId("classBtn").hidden=!teacherPassword;
+      roleBtn.textContent=teacherPassword?"Филипп Михайлович":"Ученик";
+      roleBtn.classList.toggle("teacher",!!teacherPassword);
+      byId("studentRole").setAttribute("aria-pressed",!teacherPassword);
+      byId("teacherRole").setAttribute("aria-pressed",!!teacherPassword);
+    }
+    function showRole() {
+      if(!teacherPassword) localAccess=localLesson();
+      updateRoleButton();
+      byId("localWarning").hidden=!localAccess;
+      accessForm.hidden=!!teacherPassword;
+      lessonForm.hidden=!teacherPassword;
+      byId("lessonScope").classList.toggle("localWarning",localAccess);
+      byId("lessonScope").textContent=localAccess?"Локальный режим · только вкладки этого браузера":"Изменения действуют для всей комнаты.";
+      for(const [key,box] of checks) box.checked=lesson.locks?.includes(key) || false;
+      byId("destination").value="";
+      for(const error of roleDialog.querySelectorAll("[role=alert]")) error.textContent="";
+      if(!roleDialog.open) roleDialog.showModal();
+      if(!teacherPassword) byId("rolePassword").focus();
+    }
+    byId("classBtn").onclick=showRole;
+    byId("teacherRole").onclick=()=>{
+      byId("roleMenu").hidePopover();
+      showRole();
+    };
+    roleDialog.onclose=()=>accessForm.reset();
+    function leaveRole() {
+      teacherPassword="";
+      localAccess=false;
+      updateRoleButton();
+      roleDialog.close();
+      enforceLesson();
+    }
+    byId("leaveRole").onclick=leaveRole;
+    byId("studentRole").onclick=()=>{
+      byId("roleMenu").hidePopover();
+      if(teacherPassword) leaveRole();
+    };
+    for(const form of [accessForm,lessonForm]) form.onsubmit=async e=>{
+      e.preventDefault();
+      const error=form.querySelector("[role=alert]");
+      const password=teacherPassword || byId("rolePassword").value;
+      const page=byId("destination").value;
+      const update={...lesson,locks:[...checks].filter(([,box])=>box.checked).map(([key])=>key)};
+      if(page) Object.assign(update,{page,jump:Date.now()+"-"+sessionId});
+      form.inert=true;
+      roleDialog.oncancel=e=>e.preventDefault();
+      try {
+        const result=await teacherRequest(password,form===lessonForm?update:null);
+        if(!result.authorized) {
+          error.textContent="Неверный пароль.";
+          accessForm.reset();
+          return;
+        }
+        teacherPassword=password;
+        receiveLesson(result.lesson);
+        enforceLesson();
+        if(form===accessForm) {
+          accessForm.reset();
+          showRole();
+        } else {
+          roleDialog.close();
+          notify(page?"Ученикам отправлена страница "+page:"Ограничения обновлены.");
+        }
+      } catch {
+        error.textContent="Не удалось подключиться к управлению классом. Проверьте подключение и версию сервера.";
+      } finally {
+        form.inert=false;
+        roleDialog.oncancel=null;
+        if(!teacherPassword) byId("rolePassword").focus();
+      }
+    };
+
     async function refreshUsers() {
       clearTimeout(refreshTimer);
       const version = ++refreshVersion;
       try {
         if (local) {
+          receiveLesson(localStorage.getItem(lessonKey));
           for (const [id,p] of tabs) if (Date.now()-p.time>15000) tabs.delete(id);
           announce();
           listUsers([...tabs.values()]);
@@ -2523,6 +2768,16 @@
         }
         const data = await requestRoom("poll",{camera:cameraId});
         if (version !== refreshVersion) return;
+        const wasLocal=localLesson();
+        connectedOnce=true;
+        if(wasLocal) {
+          lesson={};
+          if(localAccess && (teacherPassword || roleDialog.open)) {
+            leaveRole();
+            notify("Связь восстановлена. Для управления комнатой войдите заново.");
+          } else enforceLesson();
+        }
+        receiveLesson(data.lesson);
         listUsers(data.people);
         showChat(data.chat);
         syncVideos(users,data.signals);
@@ -2534,8 +2789,9 @@
         byId("status").textContent = username + " · без подключения";
         if (!offline) notify("Нет связи с сервером. Можно продолжать рисовать локально.");
         offline = true;
+        if(localLesson()) receiveLesson(localStorage.getItem(lessonKey));
       } finally {
-        if (version === refreshVersion) refreshTimer = setTimeout(refreshUsers, local ? 4000 : stream || !chat.hidden ? 1600 : window.sharedBoard ? 3000 : 8000);
+        if (version === refreshVersion) refreshTimer = setTimeout(refreshUsers, local ? 4000 : stream || !chat.hidden ? 1600 : 3000);
       }
     }
 
