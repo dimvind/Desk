@@ -173,6 +173,53 @@ window.sharedBoard = (() => {
       schedule(error?3000:dirty?10:cloud?(document.hidden?10000:1100):650);
     }
   }
+  // Supabase Realtime Broadcast: координаты не записываются в таблицы.
+  let socket, topic, ready=false, retry, heartbeat, ref=0, backoff=1500;
+  function emit(event,payload,destination=topic) {
+    if(socket?.readyState===WebSocket.OPEN)
+      socket.send(JSON.stringify({topic:destination,event,payload,ref:String(++ref)}));
+  }
+  function connectPointers() {
+    if(socket || !topic) return;
+    const ws=socket=new WebSocket("wss://"+project+".supabase.co/realtime/v1/websocket?apikey="+apiKey+"&vsn=1.0.0");
+    ws.onopen=()=>{
+      emit("phx_join",{config:{broadcast:{self:false,ack:false},presence:{enabled:false},postgres_changes:[],private:false}});
+      heartbeat=setInterval(()=>emit("heartbeat",{},"phoenix"),20000);
+    };
+    ws.onmessage=({data})=>{
+      let msg;
+      try { msg=JSON.parse(data); } catch { return; }
+      if(msg?.topic!==topic) return;
+      if(msg.event==="phx_reply") {
+        if(msg.payload?.status!=="ok") return ws.close();
+        ready=true;
+        backoff=1500;
+      }
+      if(msg.event==="phx_error" || msg.event==="phx_close") ws.close();
+      if(msg.event==="broadcast" && msg.payload?.event==="pointer") receivePointer(msg.payload.payload);
+    };
+    ws.onclose=()=>{
+      clearInterval(heartbeat);
+      ready=false;
+      socket=null;
+      if(!document.hidden) retry=setTimeout(connectPointers,backoff);
+      backoff=Math.min(60000,backoff*2);
+    };
+  }
+  async function startPointers() {
+    // Не передаём приглашение комнаты в имени канала.
+    const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("pointer:"+invite));
+    topic="realtime:cursor-"+Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+    connectPointers();
+    document.addEventListener("visibilitychange",()=>{
+      clearTimeout(retry);
+      if(document.hidden) socket?.close();
+      else connectPointers();
+    });
+  }
+  function pointer(data) {
+    if(ready && socket.bufferedAmount<4096) emit("broadcast",{type:"broadcast",event:"pointer",payload:data});
+  }
   async function join() {
     if(!invite) throw Error("Откройте полную ссылку приглашения.");
     const profile=await request("profile");
@@ -181,6 +228,7 @@ window.sharedBoard = (() => {
     apply(data);
     status.textContent="Общая доска · сохранено";
     started=true;
+    if(cloud) startPointers().catch(()=>console.warn("Канал курсоров недоступен"));
     schedule(650);
   }
   window.addEventListener("beforeunload",e=>{
@@ -191,6 +239,6 @@ window.sharedBoard = (() => {
   window.addEventListener("pagehide",()=>{
     if(started) request("leave",{},true).catch(()=>{});
   });
-  return {request,join,save(){dirty=true;status.textContent="Сохранение…";schedule(0);}};
+  return {request,join,pointer,save(){dirty=true;status.textContent="Сохранение…";schedule(0);}};
 })();
 

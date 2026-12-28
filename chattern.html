@@ -35,6 +35,19 @@
         linear-gradient(to bottom, var(--gridDisplay,var(--gridColor)) 1px, transparent 1px);
     }
 
+    .peerPointer {
+      position:absolute; left:0; top:0; z-index:8; pointer-events:none;
+      user-select:none; filter:drop-shadow(0 1px 2px #0004);
+    }
+    .peerPointer::before {
+      content:""; display:block; width:17px; height:21px; background:currentColor;
+      clip-path:polygon(0 0,100% 63%,51% 66%,23% 100%);
+    }
+    .peerPointer span {
+      position:absolute; left:12px; top:16px; background:var(--peer); color:white;
+      padding:3px 8px; border-radius:3px 9px 9px; white-space:nowrap;
+      font:600 12px/1.4 "Segoe UI",sans-serif;
+    }
     #viewport.grabbing {
       cursor: grabbing;
     }
@@ -1495,6 +1508,7 @@
       const cell=BASE_CELL*camera.scale;
       const pageW=PAGE_W*camera.scale, pageH=PAGE_H*camera.scale;
       renderPageCoords(pageW,pageH);
+      viewport.querySelectorAll(".peerPointer").forEach(placePointer);
       if(paintedScale!==camera.scale) {
         paintedScale=camera.scale;
         const page=pageW+"px "+pageH+"px",grid=cell+"px "+cell+"px";
@@ -2411,6 +2425,68 @@
       && !location.hash.startsWith("#sb=");
     const channel = local && "BroadcastChannel" in window ? new BroadcastChannel("chattern-room") : null;
     const tabs = new Map(), localChat = [];
+    const pointers=new Map();
+    function placePointer(el) {
+      const x=el.point.x*camera.scale+camera.x, y=el.point.y*camera.scale+camera.y;
+      el.hidden=x<0 || y<0 || x>viewport.clientWidth || y>viewport.clientHeight;
+      el.style.transform="translate("+x+"px,"+y+"px)";
+      el.firstChild.style.transform="translate("+(x>viewport.clientWidth-180?"calc(-100% - 16px)":"0")+","+(y>viewport.clientHeight-46?"-42px":"0")+")";
+    }
+    function receivePointer(data) {
+      if(!username || !data || data.id===sessionId || !/^[0-9-]{1,48}$/.test(data.id)) return;
+      const {id,name,point}=data;
+      let el=pointers.get(id);
+      if(!point) {
+        el?.remove();
+        pointers.delete(id);
+        return;
+      }
+      if(!Number.isFinite(point.x) || !Number.isFinite(point.y) || typeof name!=="string" || name.length>24) return;
+      if(!el) {
+        if(pointers.size>=128) return;
+        el=document.createElement("div");
+        el.className="peerPointer";
+        el.setAttribute("aria-hidden","true");
+        el.style.color="var(--peer)";
+        el.style.setProperty("--peer","hsl("+(parseInt(id,10)%360)+" 72% 38%)");
+        el.append(document.createElement("span"));
+        viewport.append(el);
+        pointers.set(id,el);
+      }
+      el.firstChild.textContent=name;
+      el.point=point;
+      el.seen=Date.now();
+      placePointer(el);
+    }
+    let mouse=null, pointerTimer;
+    function sendPointer() {
+      pointerTimer=0;
+      if(!username || welcome.open) return;
+      const point=mouse && getWorldPoint(mouse);
+      const data={kind:"pointer",id:sessionId,name:username,point};
+      if(channel) channel.postMessage(data);
+      else window.sharedBoard?.pointer?.(data);
+    }
+    function hidePointer() {
+      if(!mouse) return;
+      mouse=null;
+      clearTimeout(pointerTimer);
+      sendPointer();
+    }
+    viewport.addEventListener("pointermove",e=>{
+      if(!e.isPrimary || !username) return;
+      mouse={clientX:e.clientX,clientY:e.clientY};
+      if(!pointerTimer) pointerTimer=setTimeout(sendPointer,100);
+    },true);
+    viewport.addEventListener("pointerleave",hidePointer);
+    viewport.addEventListener("pointercancel",hidePointer);
+    viewport.addEventListener("pointerup",e=>{if(e.pointerType==="touch") hidePointer();},true);
+    window.addEventListener("blur",hidePointer);
+    window.addEventListener("pagehide",hidePointer);
+    setInterval(()=>{
+      if(mouse && !pointerTimer) sendPointer();
+      for(const [id,el] of pointers) if(Date.now()-el.seen>6500) receivePointer({id});
+    },2000);
 
     function listUsers(people) {
       users = people;
@@ -2591,6 +2667,7 @@
     if (channel) channel.onmessage = ({data}) => {
       if (!username) return;
       if (data.kind==="chat") addLocalMessage(data.item);
+      if (data.kind==="pointer") receivePointer(data);
       if (data.kind==="presence") {
         const fresh = !tabs.has(data.id);
         tabs.set(data.id,{...data.person,time:Date.now()});
